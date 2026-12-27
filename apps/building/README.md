@@ -42,4 +42,11 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 
 ## What is shared
 
-The connector (`connector/`, served as `/connect.cjs`) sends the name its user typed for each project and whether the session is working or idle. It does not open conversation files, and it does not send folders or session ids. The building keeps when each agent worked for 90 days, and shows that history only to its own user. New projects stay hidden until the user names them. Its settings and key are stored in `~/.claw3d-building/config.json`.
+The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. The building keeps when each agent worked for 90 days and shows that history only to its own user.
+
+There are two ways to run it:
+
+- **Installer** (`lib/installer.ts`): made in the browser with a one-time code inside. It downloads the official Node.js, checks its hash, puts everything in `~/.claw3d-building` and starts with the computer (a LaunchAgent on macOS, a `Run` registry entry on Windows). It has no window. People choose what to show at `http://127.0.0.1:47821`, which only answers to that computer. Nothing is shared before they do. With "show new projects" on, a new project appears under its folder name.
+- **Terminal**: asks for each project's name and runs while the window is open.
+
+The installers are not signed, so macOS and Windows show a warning the first time. Installed copies do not update themselves; installing again replaces them. To use a newer Node.js, change the version and hashes in `lib/installer.ts`.

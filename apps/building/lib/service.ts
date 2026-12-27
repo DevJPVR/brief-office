@@ -254,21 +254,30 @@ export function createBuilding({
       return code;
     },
 
-    async claimConnectCode(code: unknown): Promise<string> {
+    /** With the key this computer had before, the new connection takes its place. */
+    async claimConnectCode(code: unknown, previousToken = ""): Promise<string> {
       const memberId = typeof code === "string" && code ? await store.take(`connect:${sha256(code)}`) : null;
       const fields = memberId ? await store.hgetall(HASH) : {};
       if (!memberId || !fields[`member:${memberId}`]) {
         throw new BuildingError(410, "Este código já foi usado ou expirou. Cria outro no site.");
+      }
+      const leave = async (owner: string, id: string) => {
+        await saveHistory(owner, id, openPeriods(parse<Report>(fields[`report:${owner}:${id}`])));
+        const gone = [`device:${owner}:${id}`, `report:${owner}:${id}`];
+        for (const field of gone) delete fields[field];
+        await store.hdel(HASH, gone);
+      };
+      const [oldMember, oldDevice, oldKey] = previousToken.split(".");
+      const old = parse<Device>(fields[`device:${oldMember}:${oldDevice}`]);
+      if (oldKey && old && timingSafeEqual(Buffer.from(old.hash), Buffer.from(sha256(oldKey)))) {
+        await leave(oldMember, oldDevice);
       }
       const lastSign = ({ id, value }: { id: string; value: Device }) =>
         parse<Report>(fields[`report:${memberId}:${id}`])?.at ?? value.pairedAt;
       const replaced = entries<Device>(fields, `device:${memberId}:`)
         .sort((a, b) => lastSign(b) - lastSign(a))
         .slice(MAX_DEVICES - 1);
-      for (const { id } of replaced) {
-        await saveHistory(memberId, id, openPeriods(parse<Report>(fields[`report:${memberId}:${id}`])));
-        await store.hdel(HASH, [`device:${memberId}:${id}`, `report:${memberId}:${id}`]);
-      }
+      for (const { id } of replaced) await leave(memberId, id);
       const deviceId = randomBytes(6).toString("hex");
       const key = secret();
       const device: Device = { hash: sha256(key), pairedAt: now() };

@@ -6,10 +6,11 @@ import type { BuildingView, Floor } from "@building/lib/service";
 import { buildLevels, floorStatus, ROOFTOP, rooftopStatus } from "@building/lib/floors";
 import dynamic from "next/dynamic";
 import { twMerge as cn } from "tailwind-merge";
+import { ConnectHelp } from "./ConnectHelp";
 import { HistoryPanel } from "./HistoryPanel";
 import { OfficeScene } from "./OfficeScene";
 import { SignIn } from "./SignIn";
-import { Brand, Button, CopyBox, EntrancePage, ErrorText, PRIMARY, PrivacyNote } from "./ui";
+import { Brand, Button, EntrancePage, ErrorText, PRIMARY } from "./ui";
 
 const Rooftop = dynamic(() => import("./Rooftop").then((module) => module.Rooftop), { ssr: false });
 const Tower = dynamic(() => import("./Tower").then((module) => module.Tower), { ssr: false });
@@ -54,27 +55,6 @@ const titleOf = (panel: Panel, myId: string) => {
   if (panel.kind === "blocked") return "Acessos retirados";
   return panel.floor.id === myId ? "Apagar a tua conta?" : `Retirar acesso a ${panel.floor.name}?`;
 };
-
-function ConnectHelp({ code }: { code: string }) {
-  const { origin } = window.location;
-  const command = (curl: string) => `${curl} -fsSL ${origin}/connect.cjs -o connect.cjs && node connect.cjs ${origin} ${code}`;
-  // Windows PowerShell 5 has no "&&", and its "curl" is a different command.
-  const windows = `curl.exe -fsSL ${origin}/connect.cjs -o connect.cjs; node connect.cjs ${origin} ${code}`;
-  return (
-    <>
-      <p className="text-sm text-white/75">
-        Corre este comando no terminal do PC onde usas o Claude Code. Precisa do Node.js 20 ou superior. O código serve
-        uma vez e dura 15 minutos.
-      </p>
-      <CopyBox label="macOS ou Linux" text={command("curl")} />
-      <CopyBox label="Windows (PowerShell)" text={windows} />
-      <p className="text-sm text-white/75">
-        Escolhes no terminal que projetos aparecem e com que nome. Podes ligar até 5 PCs.
-      </p>
-      <PrivacyNote />
-    </>
-  );
-}
 
 export function BuildingScreen({ problem }: { problem: string | null }) {
   const [view, setView] = useState<BuildingView | null>(null);

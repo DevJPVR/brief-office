@@ -5,6 +5,7 @@
 // computer: no conversations, folders or session ids.
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { randomBytes } = require("crypto");
 const { createClaudeSessions } = require("../../../server/claude-sessions.js");
@@ -21,18 +22,26 @@ class ConnectorError extends Error {}
 
 const cleanName = (text) => text.replace(/\p{C}/gu, "").trim().slice(0, MAX_NAME).trim();
 
-/** Turns sessions into what is sent. Projects without a chosen name are left out. */
+/** The project of a session. The separate copies Claude makes of a project belong to it. */
+const projectOf = ({ workspace }) => workspace.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "");
+
+/** The folder's name, except for the personal folder, which is usually the person's user name. */
+const folderName = (project) =>
+  project === os.homedir() ? "Sem projeto" : cleanName(project.split(/[\\/]/).filter(Boolean).pop() ?? "") || "Projeto";
+
+/** Turns sessions into what is sent. Projects without a name are left out. */
 function createReportBuilder() {
   const ids = new Map();
-  return (sessions, projects) => {
+  return (sessions, nameOf) => {
     const count = new Map();
     const agents = [];
     for (const session of sessions) {
-      const name = projects[session.workspace]?.name;
+      const project = projectOf(session);
+      const name = nameOf(project);
       if (!name || agents.length === MAX_AGENTS) continue;
       if (!ids.has(session.id)) ids.set(session.id, randomBytes(8).toString("hex"));
-      const number = (count.get(session.workspace) ?? 0) + 1;
-      count.set(session.workspace, number);
+      const number = (count.get(project) ?? 0) + 1;
+      count.set(project, number);
       agents.push({
         id: ids.get(session.id),
         name: number === 1 ? name : `${name} ${number}`,
@@ -69,9 +78,10 @@ function parseSite(text) {
 }
 
 /**
+ * Without "ask", choices are made with saveSettings instead of in a terminal.
  * @param {{
  *   configFile: string, claudeConfigDir?: string,
- *   ask: (question: string) => Promise<string>, log: (text: string) => void,
+ *   ask?: (question: string) => Promise<string>, log: (text: string) => void,
  *   fetch?: typeof globalThis.fetch, now?: () => number,
  * }} options
  */
@@ -96,9 +106,19 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
 
   const save = () => writeConfig(configFile, config);
 
-  const undecidedProjects = () => [
-    ...new Set(sessions.list().map((session) => session.workspace)),
-  ].filter((workspace) => !Object.hasOwn(config.projects, workspace));
+  /** What a project is called in the building, or null when it is not shown. */
+  const nameOf = (project) => {
+    const choice = Object.hasOwn(config.projects, project) ? config.projects[project] : null;
+    if (choice) return choice.name ?? null;
+    return config.shareNew ? folderName(project) : null;
+  };
+  // Someone who already confirmed in the terminal does not have to start again.
+  const isSharing = () => config.sharing ?? Object.values(config.projects).some(({ name }) => name);
+  const currentReport = () => (ask || isSharing() ? buildReport(sessions.list(), nameOf) : { agents: [] });
+  const openProjects = () => [...new Set(sessions.list().map(projectOf))];
+
+  const undecidedProjects = () =>
+    ask && !config.shareNew ? openProjects().filter((project) => !Object.hasOwn(config.projects, project)) : [];
 
   const askAboutProjects = async () => {
     for (let pending = undecidedProjects(); pending.length > 0; pending = undecidedProjects()) {
@@ -124,8 +144,11 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
      */
     async start({ site, code, chooseAgain = false } = {}) {
       if (code) {
-        config.site = parseSite(site ?? "");
-        const response = await post("/api/connect/claim", JSON.stringify({ code })).catch(() => {
+        const wanted = parseSite(site ?? "");
+        // The connection this computer already has is replaced, so nobody shows up twice.
+        const previous = config.site === wanted && config.token ? { Authorization: `Bearer ${config.token}` } : {};
+        config.site = wanted;
+        const response = await post("/api/connect/claim", JSON.stringify({ code }), previous).catch(() => {
           throw new ConnectorError("Não consegui ligar ao prédio. Verifica a internet e tenta de novo.");
         });
         const result = await response.json().catch(() => ({}));
@@ -138,11 +161,12 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
       if (!config.site || !config.token) {
         throw new ConnectorError('Falta ligar este PC. No site, carrega em "Ligar os meus agentes".');
       }
-      if (chooseAgain) config.projects = {};
+      if (!ask) return;
+      if (chooseAgain) Object.assign(config, { projects: {}, shareNew: false });
       sessions.poll();
       const needsConfirmation = undecidedProjects().length > 0;
       await askAboutProjects();
-      log(`\nÉ isto que o prédio vai ver:\n${describe(buildReport(sessions.list(), config.projects))}`);
+      log(`\nÉ isto que o prédio vai ver:\n${describe(currentReport())}`);
       log("Quando cada agente trabalhou fica no teu histórico durante 90 dias, e só tu o vês no prédio.");
       log("As conversas, os ficheiros e as pastas nunca são enviados.");
       if (needsConfirmation && !/^s(im)?$/i.test((await ask("\nPartilhar? (s/n) ")).trim())) {
@@ -159,7 +183,7 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
         asking = true;
         void askAboutProjects().finally(() => (asking = false));
       }
-      const body = JSON.stringify(buildReport(sessions.list(), config.projects));
+      const body = JSON.stringify(currentReport());
       const time = now();
       const due = body === lastBody ? HEARTBEAT_MS : MIN_SEND_INTERVAL_MS;
       if (time < retryAt || time - lastSentAt < due) return;
@@ -184,6 +208,44 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
       lastSentAt = time;
     },
 
+    settings() {
+      sessions.poll();
+      const open = openProjects();
+      return {
+        site: config.site ?? null,
+        sharing: isSharing(),
+        shareNew: config.shareNew ?? null,
+        projects: [...new Set([...open, ...Object.keys(config.projects)])].map((project) => {
+          const choice = Object.hasOwn(config.projects, project) ? config.projects[project] : null;
+          return {
+            path: project,
+            name: choice?.name ?? folderName(project),
+            open: open.includes(project),
+            decided: choice !== null,
+            visible: Boolean(choice?.name),
+          };
+        }),
+      };
+    },
+
+    /** @param {{ shareNew?: unknown, projects?: unknown }} choices */
+    saveSettings({ shareNew, projects }) {
+      const known = new Set([...openProjects(), ...Object.keys(config.projects)]);
+      for (const entry of Array.isArray(projects) ? projects : []) {
+        if (!known.has(entry?.path)) continue;
+        const name = entry.visible && typeof entry.name === "string" ? cleanName(entry.name) || folderName(entry.path) : "";
+        config.projects[entry.path] = name ? { name } : { hidden: true };
+      }
+      config.shareNew = shareNew === true;
+      config.sharing = true;
+      save();
+    },
+
+    pause() {
+      config.sharing = false;
+      save();
+    },
+
     /** Empties the floor straight away instead of waiting for it to time out. */
     async stop() {
       await post("/api/report", JSON.stringify({ agents: [] }), {
@@ -193,4 +255,4 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
   };
 }
 
-module.exports = { ConnectorError, createConnector, createReportBuilder };
+module.exports = { ConnectorError, createConnector, readConfig, writeConfig };

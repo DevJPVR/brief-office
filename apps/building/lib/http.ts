@@ -21,6 +21,10 @@ export const respond = async (run: () => Promise<unknown>): Promise<Response> =>
   }
 };
 
+/** The key a connector proves itself with. */
+export const readToken = (request: Request) =>
+  (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+
 /** Pages may only change data from this same site. */
 export const requireSameOrigin = (request: Request) => {
   const origin = request.headers.get("origin");
