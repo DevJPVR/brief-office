@@ -7,6 +7,7 @@ export function VendingMachineModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -20,14 +21,19 @@ export function VendingMachineModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh position={[0, 0.4, 0]}>
@@ -73,6 +79,7 @@ export function DishwasherModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -86,14 +93,19 @@ export function DishwasherModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh position={[0, 0.19, 0]}>
@@ -133,6 +145,7 @@ export function StoveModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -146,14 +159,19 @@ export function StoveModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh position={[0, 0.19, 0]}>
@@ -200,6 +218,7 @@ export function MicrowaveModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -214,14 +233,19 @@ export function MicrowaveModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh position={[0, 0.1, 0]}>
@@ -249,6 +273,7 @@ export function WallCabinetModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -265,14 +290,19 @@ export function WallCabinetModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh>
@@ -308,6 +338,7 @@ export function SinkModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -321,14 +352,19 @@ export function SinkModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh position={[0, 0.19, 0]}>

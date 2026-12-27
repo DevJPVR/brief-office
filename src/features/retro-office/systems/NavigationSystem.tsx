@@ -44,6 +44,8 @@ export function applyAgentCollisionBumps({
       continue;
     if (moved[i].pingPongUntil !== undefined && moved[i].state !== "walking")
       continue;
+    // Someone called to an object has a place of its own to get to.
+    if (moved[i].visit) continue;
     if (moved[i].bumpedUntil !== undefined) continue;
     if ((moved[i].collisionCooldownUntil ?? 0) > now) continue;
     let sx = 0,

@@ -26,7 +26,7 @@ import {
   useState,
 } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Environment, OrbitControls } from "@react-three/drei";
+import { Environment, Html, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { SettingsPanel } from "@/features/office/components/panels/SettingsPanel";
 import { AtmImmersiveScreen } from "@/features/office/screens/AtmImmersiveScreen";
@@ -107,6 +107,7 @@ import {
   pruneExpiredJanitorActors,
 } from "@/features/retro-office/core/janitors";
 import {
+  getItemBounds,
   createWallItem,
   getItemBaseSize,
   getItemRotationRadians,
@@ -148,6 +149,7 @@ import {
   saveFurniture,
 } from "@/features/retro-office/core/persistence";
 import type {
+  AgentVisit,
   FurnitureItem,
   JanitorActor,
   OfficeAgent,
@@ -155,6 +157,18 @@ import type {
   RenderAgent,
   SceneActor,
 } from "@/features/retro-office/core/types";
+import {
+  buildWalkMap,
+  explore,
+  type WalkMap,
+} from "@/features/retro-office/core/visitPaths";
+import {
+  isFreeForVisit,
+  planVisits,
+  shareDesks,
+  VISIT_STATE,
+  type Visitor,
+} from "@/features/retro-office/core/visits";
 import { OfficeThemeContext, RETRO_THEME, type OfficeTheme } from "@/features/retro-office/core/theme";
 import type { NavGrid } from "@/features/retro-office/core/navigation";
 import type { OfficeLayoutSnapshot } from "@/lib/office/layoutSnapshot";
@@ -869,6 +883,8 @@ function useAgentTick(
   qaHoldByAgentId: Record<string, boolean> = {},
   githubReviewByAgentId: Record<string, boolean> = {},
   standupMeeting: StandupMeeting | null = null,
+  /** Lets agents through every door, and is told when one gets to an object someone clicked. */
+  onVisitArrive: ((agentId: string, visit: AgentVisit) => void) | null = null,
 ) {
   const renderAgentsRef = useRef<RenderAgent[]>([]);
   const renderAgentLookupRef = useRef<Map<string, RenderAgent>>(new Map());
@@ -892,10 +908,23 @@ function useAgentTick(
     return navGridRef.current;
   }, [furnitureRef]);
 
+  const walkMapRef = useRef<{ map: WalkMap; source: FurnitureItem[] } | null>(null);
+  const getWalkMap = useCallback((): WalkMap => {
+    const source = furnitureRef.current ?? [];
+    if (walkMapRef.current?.source !== source) {
+      walkMapRef.current = { map: buildWalkMap(source), source };
+    }
+    return walkMapRef.current.map;
+  }, [furnitureRef]);
+
+  const openDoors = onVisitArrive !== null;
   const planPath = useCallback(
-    (fx: number, fy: number, tx: number, ty: number) =>
-      astar(fx, fy, tx, ty, getNavGrid()),
-    [getNavGrid],
+    (fx: number, fy: number, tx: number, ty: number) => {
+      const path = astar(fx, fy, tx, ty, getNavGrid());
+      if (path.length > 0 || !openDoors) return path;
+      return explore(getWalkMap(), { x: fx, y: fy }).pathTo({ x: tx, y: ty });
+    },
+    [getNavGrid, getWalkMap, openDoors],
   );
   const pickRoamPoint = useCallback((agentId: string) => {
     if (isRemoteOfficeAgentId(agentId)) {
@@ -1799,6 +1828,24 @@ function useAgentTick(
           frame: agent.frame + 1,
         };
       }
+      if (agent.visit && (agent.status !== "idle" || now >= agent.visit.until)) {
+        const { visit, ...rest } = agent;
+        // Work comes first, and its way there is already planned.
+        if (agent.status !== "idle") {
+          return { ...rest, workoutStyle: undefined, frame: agent.frame + 1 };
+        }
+        // Out of the way, so the object is free for the next one.
+        const next = visit.arrived ? pickRoamPoint(agent.id) : agent;
+        return {
+          ...rest,
+          workoutStyle: undefined,
+          targetX: next.x,
+          targetY: next.y,
+          path: visit.arrived ? planPath(agent.x, agent.y, next.x, next.y) : [],
+          state: "standing" as const,
+          frame: agent.frame + 1,
+        };
+      }
       if (agent.pingPongUntil !== undefined && now >= agent.pingPongUntil) {
         return {
           ...agent,
@@ -1839,7 +1886,7 @@ function useAgentTick(
           frame: agent.frame + 1,
         };
       }
-      const baseSpeed = agent.walkSpeed ?? WALK_SPEED;
+      const baseSpeed = agent.visit ? VISIT_SPEED : (agent.walkSpeed ?? WALK_SPEED);
       const speed =
         agent.status === "working" && agent.state !== "sitting"
           ? baseSpeed * WORKING_WALK_SPEED_MULTIPLIER
@@ -1890,6 +1937,23 @@ function useAgentTick(
                 routeIndex < agent.janitorRoute.length - 1
                   ? now + agent.janitorPauseMs
                   : undefined,
+              frame: agent.frame + 1,
+            };
+          }
+          if (agent.visit) {
+            const { visit } = agent;
+            if (!visit.arrived) onVisitArrive?.(agent.id, visit);
+            return {
+              ...agent,
+              x: visit.x,
+              y: visit.y,
+              facing: visit.facing,
+              state: VISIT_STATE[visit.pose],
+              workoutStyle: visit.workoutStyle,
+              path: [],
+              visit: visit.arrived
+                ? visit
+                : { ...visit, arrived: true, until: now + visit.stayMs },
               frame: agent.frame + 1,
             };
           }
@@ -2145,7 +2209,7 @@ function useAgentTick(
                 y: ny,
                 targetX: target.x,
                 targetY: target.y,
-                path: astar(nx, ny, target.x, target.y, grid),
+                path: planPath(nx, ny, target.x, target.y),
                 state: "walking" as const,
                 frame: agent.frame + 1,
               };
@@ -2188,6 +2252,7 @@ function useAgentTick(
     tick,
     deskByAgentRef,
     planPath,
+    getWalkMap,
   };
 }
 
@@ -2195,6 +2260,11 @@ function useAgentTick(
 // NEW IDEA 2 — CAMERA PRESETS
 // ============================================================
 
+/** Someone is watching and waiting for them to get there. */
+const VISIT_SPEED = WALK_SPEED * 5;
+const VISIT_BUBBLE_MS = 5_000;
+/** Further than this between pressing and letting go is moving the camera, not a click. */
+const CLICK_SLACK_PX = 6;
 const AWAY_THRESHOLD_MS = 15 * 60 * 1000;
 const COMPACT_AGENT_BADGE_LIMIT = 6;
 
@@ -2247,6 +2317,7 @@ export function RetroOffice3D({
   readOnly = false,
   theme = RETRO_THEME,
   hideHud = false,
+  visitor = null,
   sceneExtras = null,
   overviewZoom = 56,
   storageNamespace = "default",
@@ -2366,6 +2437,8 @@ export function RetroOffice3D({
   theme?: OfficeTheme;
   /** Leaves out the title, the status bar and the agent card, for pages with their own. */
   hideHud?: boolean;
+  /** With `readOnly`: clicking objects moves the agents, without opening any panel. */
+  visitor?: Visitor | null;
   /** Extra 3D objects drawn inside the office. */
   sceneExtras?: ReactNode;
   /** Starting zoom when only the local office is shown. */
@@ -2782,7 +2855,9 @@ export function RetroOffice3D({
     [furniture],
   );
   const deskLocations = useMemo(() => getDeskLocations(furniture), [furniture]);
+  const sharesDesks = visitor !== null;
   const assignedDeskIndexByAgentId = useMemo(() => {
+    if (sharesDesks) return shareDesks(agents.map(({ id }) => id), deskItems.length);
     const next: Record<string, number> = {};
     deskItems.forEach((item, index) => {
       const agentId = deskAssignmentByDeskUid[item._uid];
@@ -2790,7 +2865,7 @@ export function RetroOffice3D({
       next[agentId] = index;
     });
     return next;
-  }, [deskAssignmentByDeskUid, deskItems]);
+  }, [agents, deskAssignmentByDeskUid, deskItems, sharesDesks]);
   const janitorCleaningStops = useMemo(
     () => getJanitorCleaningStops(furniture),
     [furniture],
@@ -2855,12 +2930,40 @@ export function RetroOffice3D({
     [agents, janitorActors],
   );
 
+  const [visitLines, setVisitLines] = useState<{ uid: string; agentId: string; line: string }[]>([]);
+  const visitLineTimersRef = useRef<Set<number>>(new Set());
+  const handleVisitArrive = useCallback((agentId: string, { uid, line }: AgentVisit) => {
+    if (!line) return;
+    const said = { uid, agentId, line };
+    // One at a time around each object, or the bubbles cover each other.
+    setVisitLines((previous) => [
+      ...previous.filter((other) => other.uid !== uid && other.agentId !== agentId),
+      said,
+    ]);
+    const timers = visitLineTimersRef.current;
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      setVisitLines((previous) => previous.filter((other) => other !== said));
+    }, VISIT_BUBBLE_MS);
+    timers.add(timer);
+  }, []);
+  const visitLineByAgentId = useMemo<Record<string, string>>(
+    () => Object.fromEntries(visitLines.map(({ agentId, line }) => [agentId, line])),
+    [visitLines],
+  );
+  useEffect(() => {
+    const timers = visitLineTimersRef.current;
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, []);
+  const [switchedUids, setSwitchedUids] = useState<Set<string>>(new Set());
+
   const {
     renderAgentsRef,
     renderAgentLookupRef,
     tick,
     deskByAgentRef,
     planPath,
+    getWalkMap,
   } = useAgentTick(
     sceneAgents,
     deskLocations,
@@ -2878,6 +2981,7 @@ export function RetroOffice3D({
     resolvedQaHoldByAgentId,
     resolvedGithubReviewByAgentId,
     standupMeeting,
+    visitor ? handleVisitArrive : null,
   );
   useEffect(() => {
     const syncRenderAgentUi = () => {
@@ -4466,6 +4570,180 @@ export function RetroOffice3D({
     ],
   );
 
+  /** Whether there were enough free agents for a game. */
+  const startPingPong = useCallback(
+    (item: FurnitureItem): boolean => {
+      const now = Date.now();
+      const [tableWx, , tableWz] = toWorld(
+        item.x + (item.w ?? 100) / 2,
+        item.y + (item.h ?? 60) / 2,
+      );
+      setFollowAgentId(null);
+      setActiveAtmUid(null);
+      onMonitorSelect?.(null);
+      // A visitor keeps the view they chose, as with every other object.
+      if (!visitor) {
+        cameraPresetRef.current = {
+          pos: [tableWx + 2.4, 2.8, tableWz + 2.1],
+          target: [tableWx, 0.45, tableWz],
+          zoom: 105,
+        };
+      }
+      const targets = resolvePingPongTargets(item);
+      const activePlayers = [...renderAgentsRef.current]
+        .filter((agent) => agent.pingPongTableUid === item._uid)
+        .sort(
+          (left, right) =>
+            (left.pingPongSide ?? 0) - (right.pingPongSide ?? 0),
+        );
+      const availableAgents =
+        activePlayers.length === 2
+          ? activePlayers
+          : [...renderAgentsRef.current]
+              .filter(
+                (agent) =>
+                  agent.status === "idle" &&
+                  (Boolean(visitor) || agent.state !== "walking") &&
+                  agent.pingPongUntil === undefined,
+              )
+              .sort((left, right) => {
+                const leftDistance = Math.hypot(
+                  left.x - (item.x + (item.w ?? 100) / 2),
+                  left.y - (item.y + (item.h ?? 60) / 2),
+                );
+                const rightDistance = Math.hypot(
+                  right.x - (item.x + (item.w ?? 100) / 2),
+                  right.y - (item.y + (item.h ?? 60) / 2),
+                );
+                return leftDistance - rightDistance;
+              })
+              .slice(0, 2);
+      if (availableAgents.length < 2) return false;
+      availableAgents.forEach((agent, index) => {
+        const target = targets[index];
+        if (!target) return;
+        Object.assign(agent, {
+          targetX: target.x,
+          targetY: target.y,
+          path: planPath(agent.x, agent.y, target.x, target.y),
+          facing: target.facing,
+          state: "walking",
+          walkSpeed: visitor
+            ? VISIT_SPEED
+            : Math.max(agent.walkSpeed, PING_PONG_APPROACH_SPEED),
+          visit: undefined,
+          workoutStyle: undefined,
+          bumpedUntil: undefined,
+          pingPongUntil: now + PING_PONG_SESSION_MS,
+          pingPongTargetX: target.x,
+          pingPongTargetY: target.y,
+          pingPongFacing: target.facing,
+          pingPongPartnerId: availableAgents[1 - index]?.id,
+          pingPongTableUid: item._uid,
+          pingPongSide: index as 0 | 1,
+          pingPongPreviousWalkSpeed:
+            agent.pingPongPreviousWalkSpeed ?? agent.walkSpeed,
+        } satisfies Partial<RenderAgent>);
+      });
+      setMoodByAgentId((prev) => {
+        const next = { ...prev };
+        for (const agent of availableAgents) {
+          next[agent.id] = { emoji: "🏓", ts: now };
+        }
+        return next;
+      });
+      window.setTimeout(() => {
+        setMoodByAgentId((prev) => {
+          const next = { ...prev };
+          for (const agent of availableAgents) {
+            if (next[agent.id]?.emoji === "🏓") delete next[agent.id];
+          }
+          return next;
+        });
+      }, 3_500);
+      return true;
+    },
+    [onMonitorSelect, planPath, renderAgentsRef, visitor],
+  );
+
+  const pressedAtRef = useRef<{ x: number; y: number; moved: boolean }>({ x: 0, y: 0, moved: false });
+  const handleVisitorClick = useCallback(
+    (uid: string) => {
+      const item = furniture.find((entry) => entry._uid === uid);
+      const object = item ? visitor?.objects[item.type] : undefined;
+      if (!visitor || !item || !object || pressedAtRef.current.moved) return;
+      let { action } = object;
+      if (action.kind === "desk") {
+        if (resolveDeskIndexForItem(item, deskLocations) >= 0) {
+          visitor.onEvent({ kind: "desk", agentId: resolveAgentIdForDeskItem(uid) });
+          return;
+        }
+        action = action.elsewhere;
+      }
+      if (action.kind === "clock") {
+        visitor.onEvent({ kind: "clock" });
+        return;
+      }
+      if (action.kind === "lamp" || action.kind === "door") {
+        setSwitchedUids((previous) => {
+          const next = new Set(previous);
+          if (!next.delete(uid)) next.add(uid);
+          return next;
+        });
+        return;
+      }
+      if (action.kind === "pingpong") {
+        if (!startPingPong(item)) visitor.onEvent({ kind: "busy", needed: 2 });
+        return;
+      }
+      const agentsNow = renderAgentsRef.current;
+      const visits = planVisits({
+        item,
+        action,
+        agents: agentsNow,
+        furniture,
+        map: getWalkMap(),
+        now: Date.now(),
+      });
+      if (visits.length === 0) {
+        if (!agentsNow.some(isFreeForVisit)) visitor.onEvent({ kind: "busy", needed: 1 });
+        return;
+      }
+      for (const { agentId, visit, path } of visits) {
+        const agent = renderAgentLookupRef.current.get(agentId);
+        if (!agent) continue;
+        Object.assign(agent, {
+          visit,
+          path,
+          targetX: visit.x,
+          targetY: visit.y,
+          state: "walking",
+          workoutStyle: undefined,
+          bumpedUntil: undefined,
+          bumpTalkUntil: undefined,
+        } satisfies Partial<RenderAgent>);
+      }
+    },
+    [
+      deskLocations,
+      furniture,
+      getWalkMap,
+      renderAgentLookupRef,
+      renderAgentsRef,
+      resolveAgentIdForDeskItem,
+      startPingPong,
+      visitor,
+    ],
+  );
+  const hoveredObject = useMemo(() => {
+    const item = visitor && hoverUid ? furniture.find(({ _uid }) => _uid === hoverUid) : null;
+    const object = item ? visitor?.objects[item.type] : undefined;
+    if (!item || !object) return null;
+    const { x, y, w, h } = getItemBounds(item);
+    const [wx, , wz] = toWorld(x + w / 2, y + h / 2);
+    return { ...object, position: [wx, 1.7, wz] as [number, number, number] };
+  }, [furniture, hoverUid, visitor]);
+
   // E3 Idea 2: click a desk to send its assigned agent to walk and sit there.
   const handleDeskClick = useCallback(
     (uid: string) => {
@@ -4487,86 +4765,7 @@ export function RetroOffice3D({
         closeManualPhoneBoothView();
       }
       if (item.type === "pingpong") {
-        const now = Date.now();
-        const [tableWx, , tableWz] = toWorld(
-          item.x + (item.w ?? 100) / 2,
-          item.y + (item.h ?? 60) / 2,
-        );
-        setFollowAgentId(null);
-        setActiveAtmUid(null);
-        onMonitorSelect?.(null);
-        cameraPresetRef.current = {
-          pos: [tableWx + 2.4, 2.8, tableWz + 2.1],
-          target: [tableWx, 0.45, tableWz],
-          zoom: 105,
-        };
-        const targets = resolvePingPongTargets(item);
-        const activePlayers = [...renderAgentsRef.current]
-          .filter((agent) => agent.pingPongTableUid === item._uid)
-          .sort(
-            (left, right) =>
-              (left.pingPongSide ?? 0) - (right.pingPongSide ?? 0),
-          );
-        const availableAgents =
-          activePlayers.length === 2
-            ? activePlayers
-            : [...renderAgentsRef.current]
-                .filter(
-                  (agent) =>
-                    agent.status === "idle" &&
-                    agent.state !== "walking" &&
-                    agent.pingPongUntil === undefined,
-                )
-                .sort((left, right) => {
-                  const leftDistance = Math.hypot(
-                    left.x - (item.x + (item.w ?? 100) / 2),
-                    left.y - (item.y + (item.h ?? 60) / 2),
-                  );
-                  const rightDistance = Math.hypot(
-                    right.x - (item.x + (item.w ?? 100) / 2),
-                    right.y - (item.y + (item.h ?? 60) / 2),
-                  );
-                  return leftDistance - rightDistance;
-                })
-                .slice(0, 2);
-        if (availableAgents.length < 2) return;
-        availableAgents.forEach((agent, index) => {
-          const target = targets[index];
-          if (!target) return;
-          Object.assign(agent, {
-            targetX: target.x,
-            targetY: target.y,
-            path: planPath(agent.x, agent.y, target.x, target.y),
-            facing: target.facing,
-            state: "walking",
-            walkSpeed: Math.max(agent.walkSpeed, PING_PONG_APPROACH_SPEED),
-            pingPongUntil: now + PING_PONG_SESSION_MS,
-            pingPongTargetX: target.x,
-            pingPongTargetY: target.y,
-            pingPongFacing: target.facing,
-            pingPongPartnerId: availableAgents[1 - index]?.id,
-            pingPongTableUid: item._uid,
-            pingPongSide: index as 0 | 1,
-            pingPongPreviousWalkSpeed:
-              agent.pingPongPreviousWalkSpeed ?? agent.walkSpeed,
-          } satisfies Partial<RenderAgent>);
-        });
-        setMoodByAgentId((prev) => {
-          const next = { ...prev };
-          for (const agent of availableAgents) {
-            next[agent.id] = { emoji: "🏓", ts: now };
-          }
-          return next;
-        });
-        window.setTimeout(() => {
-          setMoodByAgentId((prev) => {
-            const next = { ...prev };
-            for (const agent of availableAgents) {
-              if (next[agent.id]?.emoji === "🏓") delete next[agent.id];
-            }
-            return next;
-          });
-        }, 3_500);
+        startPingPong(item);
         return;
       }
       if (item.type === "atm") {
@@ -4691,15 +4890,17 @@ export function RetroOffice3D({
       onStandupStartRequested,
       qaTerminal,
       resolveAgentIdForDeskItem,
-      planPath,
-      renderAgentsRef,
       serverTerminal,
+      startPingPong,
       voiceRepliesEnabled,
       voiceRepliesLoaded,
       voiceRepliesVoiceId,
       readOnly,
     ],
   );
+
+  const handleObjectClick = visitor ? handleVisitorClick : handleDeskClick;
+  const lampItems = useMemo(() => furniture.filter(({ type }) => type === "lamp"), [furniture]);
 
   const sendAssignedAgentToDesk = useCallback(
     (deskItem: FurnitureItem) => {
@@ -5188,13 +5389,26 @@ export function RetroOffice3D({
       <div
         className="absolute inset-0"
         style={{
-          cursor: spaceDown ? (spaceDragging ? "grabbing" : "grab") : undefined,
+          cursor: spaceDown
+            ? spaceDragging
+              ? "grabbing"
+              : "grab"
+            : hoveredObject
+              ? "pointer"
+              : undefined,
         }}
         onMouseDown={() => {
           if (spaceDown) setSpaceDragging(true);
         }}
         onMouseUp={() => setSpaceDragging(false)}
         onDoubleClick={() => orbitRef.current?.reset()}
+        onPointerDownCapture={({ clientX, clientY }) => {
+          pressedAtRef.current = { x: clientX, y: clientY, moved: false };
+        }}
+        onPointerUpCapture={({ clientX, clientY }) => {
+          const { x, y } = pressedAtRef.current;
+          pressedAtRef.current.moved = Math.hypot(clientX - x, clientY - y) > CLICK_SLACK_PX;
+        }}
       >
         {/*
           Key fixes vs previous version:
@@ -5309,13 +5523,18 @@ export function RetroOffice3D({
                 <InstancedFurnitureItemsModel
                   itemType="desk_cubicle"
                   items={deskItems}
-                  onItemClick={handleDeskClick}
+                  onItemClick={handleObjectClick}
+                  onItemOver={visitor ? handleFurniturePointerOver : undefined}
+                  onItemOut={visitor ? handleFurniturePointerOut : undefined}
                 />
               ) : null}
               {!editMode ? (
                 <InstancedFurnitureItemsModel
                   itemType="chair"
                   items={chairItems}
+                  onItemClick={visitor ? handleVisitorClick : undefined}
+                  onItemOver={visitor ? handleFurniturePointerOver : undefined}
+                  onItemOut={visitor ? handleFurniturePointerOut : undefined}
                 />
               ) : null}
               {furniture.map((item) =>
@@ -5343,7 +5562,7 @@ export function RetroOffice3D({
                       onPointerDown={handleFurniturePointerDown}
                       onPointerOver={handleFurniturePointerOver}
                       onPointerOut={handleFurniturePointerOut}
-                      onClick={handleDeskClick}
+                      onClick={handleObjectClick}
                     />
                   ) : null
                 ) : item.type === "chair" ? (
@@ -5357,7 +5576,7 @@ export function RetroOffice3D({
                       onPointerDown={handleFurniturePointerDown}
                       onPointerOver={handleFurniturePointerOver}
                       onPointerOut={handleFurniturePointerOut}
-                      onClick={handleDeskClick}
+                      onClick={handleObjectClick}
                     />
                   ) : null
                 ) : item.type === "door" ? (
@@ -5368,9 +5587,11 @@ export function RetroOffice3D({
                     isHovered={item._uid === hoverUid}
                     editMode={editMode}
                     agentsRef={renderAgentsRef}
+                    keepOpen={switchedUids.has(item._uid)}
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "round_table" ? (
                   <PrimitiveRoundTableModel
@@ -5382,7 +5603,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "keyboard" ? (
                   <PrimitiveKeyboardModel
@@ -5392,6 +5613,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "mouse" ? (
                   <PrimitiveMouseModel
@@ -5401,6 +5623,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "trash" ? (
                   <PrimitiveTrashCanModel
@@ -5410,6 +5633,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "mug" ? (
                   <PrimitiveMugModel
@@ -5419,6 +5643,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "clock" ? (
                   <PrimitiveClockModel
@@ -5428,6 +5653,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "atm" ? (
                   <InteractiveAtmMachineModel
@@ -5439,14 +5665,14 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "jukebox" ? (
                   <InteractiveJukeboxModel
                     key={item._uid}
                     item={item}
                     active={isJukeboxActive}
-                    enabled={soundclawEnabled}
+                    enabled={soundclawEnabled || visitor !== null}
                     isSelected={item._uid === selectedUid}
                     isHovered={item._uid === hoverUid}
                     editMode={editMode}
@@ -5454,7 +5680,11 @@ export function RetroOffice3D({
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
                     onClick={
-                      editMode ? handleDeskClick : () => onJukeboxInteract?.()
+                      visitor
+                        ? handleVisitorClick
+                        : editMode
+                          ? handleDeskClick
+                          : () => onJukeboxInteract?.()
                     }
                   />
                 ) : item.type === "sms_booth" ? (
@@ -5468,7 +5698,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "phone_booth" ? (
                   <InteractivePhoneBoothModel
@@ -5481,7 +5711,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "server_rack" ? (
                   <InteractiveServerRackModel
@@ -5493,7 +5723,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "server_terminal" ? (
                   <InteractiveServerTerminalModel
@@ -5505,7 +5735,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "vending" ? (
                   <KitchenVendingMachineModel
@@ -5515,6 +5745,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "sink" ? (
                   <KitchenSinkModel
@@ -5524,6 +5755,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "dishwasher" ? (
                   <KitchenDishwasherModel
@@ -5533,6 +5765,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "pingpong" ? (
                   <MachinePingPongTableModel
@@ -5544,7 +5777,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "qa_terminal" ? (
                   <InteractiveQaTerminalModel
@@ -5556,7 +5789,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "device_rack" ? (
                   <InteractiveDeviceRackModel
@@ -5568,7 +5801,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "test_bench" ? (
                   <InteractiveTestBenchModel
@@ -5580,7 +5813,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "treadmill" ? (
                   <InteractiveTreadmillModel
@@ -5592,7 +5825,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "weight_bench" ? (
                   <InteractiveWeightBenchModel
@@ -5604,7 +5837,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "dumbbell_rack" ? (
                   <InteractiveDumbbellRackModel
@@ -5616,7 +5849,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "exercise_bike" ? (
                   <InteractiveExerciseBikeModel
@@ -5628,7 +5861,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "rowing_machine" ? (
                   <InteractiveRowingMachineModel
@@ -5640,7 +5873,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "kettlebell_rack" ? (
                   <InteractiveKettlebellRackModel
@@ -5652,7 +5885,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "punching_bag" ? (
                   <InteractivePunchingBagModel
@@ -5664,7 +5897,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "yoga_mat" ? (
                   <InteractiveYogaMatModel
@@ -5676,7 +5909,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ) : item.type === "stove" ? (
                   <KitchenStoveModel
@@ -5686,6 +5919,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "microwave" ? (
                   <KitchenMicrowaveModel
@@ -5695,6 +5929,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : item.type === "wall_cabinet" ? (
                   <KitchenWallCabinetModel
@@ -5704,6 +5939,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
+                    onClick={visitor ? handleVisitorClick : undefined}
                   />
                 ) : (
                   <GenericFurnitureModel
@@ -5720,7 +5956,7 @@ export function RetroOffice3D({
                     onPointerDown={handleFurniturePointerDown}
                     onPointerOver={handleFurniturePointerOver}
                     onPointerOut={handleFurniturePointerOut}
-                    onClick={handleDeskClick}
+                    onClick={handleObjectClick}
                   />
                 ),
               )}
@@ -5759,7 +5995,8 @@ export function RetroOffice3D({
                       ? false
                       : standupMeeting?.phase === "in_progress"
                         ? Boolean(standupSpeechTextByAgentId[agent.id])
-                        : speechAgentIds.has(agent.id) ||
+                        : Boolean(visitLineByAgentId[agent.id]) ||
+                          speechAgentIds.has(agent.id) ||
                           Boolean(streamingTextByAgentId[agent.id])
                   }
                   speechText={
@@ -5767,7 +6004,8 @@ export function RetroOffice3D({
                       ? null
                       : standupMeeting?.phase === "in_progress"
                         ? (standupSpeechTextByAgentId[agent.id] ?? null)
-                        : (speechTextByAgentId[agent.id] ??
+                        : (visitLineByAgentId[agent.id] ??
+                            speechTextByAgentId[agent.id] ??
                             streamingTextByAgentId[agent.id] ??
                             null)
                   }
@@ -5780,6 +6018,38 @@ export function RetroOffice3D({
             })}
 
             <ScenePingPongBall agentsRef={renderAgentsRef} />
+
+            {visitor
+              ? lampItems.map((item) => {
+                  const [x, , z] = toWorld(item.x + 10, item.y + 10);
+                  // Always there, only dark: adding a light makes the whole scene stutter.
+                  return (
+                    <pointLight
+                      key={item._uid}
+                      position={[x, 1.3, z]}
+                      color="#ffd9a0"
+                      intensity={switchedUids.has(item._uid) ? 6 : 0}
+                      distance={5}
+                    />
+                  );
+                })
+              : null}
+            {hoveredObject ? (
+              <Html
+                center
+                position={hoveredObject.position}
+                zIndexRange={[20, 10]}
+                style={{ pointerEvents: "none" }}
+              >
+                <div
+                  aria-hidden="true"
+                  className="rounded-md bg-[#0d423a] px-3 py-1.5 text-center font-sans whitespace-nowrap"
+                >
+                  <span className="block text-sm font-semibold text-white">{hoveredObject.label}</span>
+                  <span className="block text-xs text-[#b4e979]">{hoveredObject.hint}</span>
+                </div>
+              </Html>
+            ) : null}
 
             {/* New Idea 5: Agent color trails while walking. */}
             {trailMode ? (

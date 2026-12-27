@@ -172,10 +172,14 @@ export function InstancedFurnitureItems({
   itemType,
   items,
   onItemClick,
+  onItemOver,
+  onItemOut,
 }: {
   itemType: string;
   items: FurnitureItem[];
   onItemClick?: (itemUid: string) => void;
+  onItemOver?: (itemUid: string) => void;
+  onItemOut?: () => void;
 }) {
   const glbPath = FURNITURE_GLB[itemType] ?? FURNITURE_GLB.table_rect;
   const { scene } = useGLTF(glbPath);
@@ -260,6 +264,17 @@ export function InstancedFurnitureItems({
           castShadow={def.castShadow}
           receiveShadow={def.receiveShadow}
           onClick={handleClick}
+          // Moving between two of them never leaves the mesh, so entering it is not enough.
+          onPointerMove={
+            onItemOver
+              ? (event) => {
+                  event.stopPropagation();
+                  const itemUid = items[event.instanceId ?? -1]?._uid;
+                  if (itemUid) onItemOver(itemUid);
+                }
+              : undefined
+          }
+          onPointerOut={onItemOut}
         />
       ))}
     </>

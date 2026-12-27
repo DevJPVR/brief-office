@@ -28,7 +28,25 @@ export type JanitorActor = {
 
 export type SceneActor = OfficeAgent | JanitorActor;
 
+export type VisitPose = "stand" | "sit" | "dance" | "workout";
+
+/** A short trip to an object that someone clicked. */
+export type AgentVisit = {
+  uid: string;
+  pose: VisitPose;
+  x: number;
+  y: number;
+  facing: number;
+  workoutStyle?: GymWorkoutLocation["workoutStyle"];
+  line?: string;
+  arrived: boolean;
+  stayMs: number;
+  /** When it ends. Until the agent arrives, when it gives up. */
+  until: number;
+};
+
 export type RenderAgent = SceneActor & {
+  visit?: AgentVisit;
   x: number;
   y: number;
   targetX: number;

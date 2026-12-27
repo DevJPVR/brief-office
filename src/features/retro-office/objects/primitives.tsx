@@ -19,6 +19,8 @@ import type {
 
 type DoorModelProps = InteractiveFurnitureModelProps & {
   agentsRef?: RefObject<RenderAgent[]>;
+  /** Stays open even with nobody passing. */
+  keepOpen?: boolean;
 };
 
 export function InstancedWallSegmentsModel({
@@ -199,6 +201,7 @@ export function DoorModel({
   isHovered,
   editMode,
   agentsRef,
+  keepOpen = false,
   onPointerDown,
   onPointerOver,
   onPointerOut,
@@ -227,7 +230,7 @@ export function DoorModel({
     const sin = Math.sin(rotY);
     const touchPadX = width * 0.5 + 0.2;
     const touchPadZ = depth * 0.5 + 0.2;
-    const shouldOpen = (agentsRef?.current ?? []).some((agent) => {
+    const shouldOpen = keepOpen || (agentsRef?.current ?? []).some((agent) => {
       const [ax, , az] = toWorld(agent.x, agent.y);
       const dx = ax - centerX;
       const dz = az - centerZ;
@@ -306,6 +309,7 @@ export function KeyboardModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -320,14 +324,19 @@ export function KeyboardModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh>
@@ -347,6 +356,7 @@ export function MouseModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -361,14 +371,19 @@ export function MouseModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh scale={[1, 0.38, 0.72]}>
@@ -388,6 +403,7 @@ export function ClockModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -402,14 +418,19 @@ export function ClockModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
@@ -441,6 +462,7 @@ export function TrashCanModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -454,14 +476,19 @@ export function TrashCanModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh position={[0, 0.115, 0]}>
@@ -481,6 +508,7 @@ export function MugModel({
   onPointerDown,
   onPointerOver,
   onPointerOut,
+  onClick,
   editMode,
 }: BasicFurnitureModelProps) {
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -495,14 +523,19 @@ export function MugModel({
         onPointerDown?.(item._uid);
       }}
       onPointerOver={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOver?.(item._uid);
       }}
       onPointerOut={(event) => {
-        if (!editMode) return;
+        if (!editMode && !onClick) return;
         event.stopPropagation();
         onPointerOut?.();
+      }}
+      onClick={(event) => {
+        if (!onClick) return;
+        event.stopPropagation();
+        onClick(item._uid);
       }}
     >
       <mesh>

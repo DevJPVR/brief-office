@@ -11,6 +11,7 @@ export type BasicFurnitureModelProps = {
   onPointerDown?: (uid: string) => void;
   onPointerOver?: (uid: string) => void;
   onPointerOut?: () => void;
+  onClick?: (uid: string) => void;
   editMode?: boolean;
 };
 
