@@ -95,9 +95,11 @@ function createTranscriptReader(file) {
   return { messages, read };
 }
 
-/** @param {{ configDir?: string, onListChanged?: Function, onRunChanged?: Function, onMessages?: Function }} [options] */
+/** @param {{ configDir?: string, readMessages?: boolean, onListChanged?: Function, onRunChanged?: Function, onMessages?: Function }} [options] */
 function createClaudeSessions({
   configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
+  // When false, conversation files are never opened.
+  readMessages = true,
   onListChanged = () => {},
   onRunChanged = () => {},
   onMessages = () => {},
@@ -163,7 +165,7 @@ function createClaudeSessions({
 
       let hasNewMessages = false;
       try {
-        if (!session.reader) {
+        if (readMessages && !session.reader) {
           const file = findTranscript(entry.sessionId);
           if (file) session.reader = createTranscriptReader(file);
         }

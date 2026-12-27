@@ -4456,7 +4456,8 @@ export function RetroOffice3D({
   // E3 Idea 2: click a desk to send its assigned agent to walk and sit there.
   const handleDeskClick = useCallback(
     (uid: string) => {
-      if (editMode) return;
+      // Visitors only look: the panels behind these objects need the local app.
+      if (editMode || readOnly) return;
       const item = furniture.find((f) => f._uid === uid);
       if (!item) return;
       if (item.type !== "desk_cubicle") {
@@ -4683,6 +4684,7 @@ export function RetroOffice3D({
       voiceRepliesEnabled,
       voiceRepliesLoaded,
       voiceRepliesVoiceId,
+      readOnly,
     ],
   );
 

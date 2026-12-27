@@ -4,8 +4,8 @@ import dynamic from "next/dynamic";
 import { useMemo } from "react";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import { createDefaultAgentAvatarProfile } from "@/lib/avatars/profile";
+import type { FloorAgent } from "@building/lib/service";
 
-export type FloorAgent = { id: string; name: string; status: "working" | "idle" };
 
 const RetroOffice3D = dynamic(
   () => import("@/features/retro-office/RetroOffice3D").then((module) => module.RetroOffice3D),

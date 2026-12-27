@@ -1,0 +1,195 @@
+"use strict";
+
+// Sends which Claude Code sessions are open on this computer, and whether each
+// one is working, to a shared building. Only names the user typed leave the
+// computer: no conversations, folders or session ids.
+
+const fs = require("fs");
+const path = require("path");
+const { randomBytes } = require("crypto");
+const { createClaudeSessions } = require("../../../server/claude-sessions.js");
+
+const MAX_AGENTS = 20;
+const MAX_NAME = 36; // Leaves room for the number of repeated sessions.
+const MIN_SEND_INTERVAL_MS = 5_000;
+const HEARTBEAT_MS = 60_000;
+const MAX_RETRY_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+/** An error whose message is meant for the user. */
+class ConnectorError extends Error {}
+
+const cleanName = (text) => text.replace(/\p{C}/gu, "").trim().slice(0, MAX_NAME).trim();
+
+/** Turns sessions into what is sent. Projects without a chosen name are left out. */
+function createReportBuilder() {
+  const ids = new Map();
+  return (sessions, projects) => {
+    const count = new Map();
+    const agents = [];
+    for (const session of sessions) {
+      const name = projects[session.workspace]?.name;
+      if (!name || agents.length === MAX_AGENTS) continue;
+      if (!ids.has(session.id)) ids.set(session.id, randomBytes(8).toString("hex"));
+      const number = (count.get(session.workspace) ?? 0) + 1;
+      count.set(session.workspace, number);
+      agents.push({
+        id: ids.get(session.id),
+        name: number === 1 ? name : `${name} ${number}`,
+        status: session.runId ? "working" : "idle",
+      });
+    }
+    return { agents };
+  };
+}
+
+function readConfig(file) {
+  try {
+    const config = JSON.parse(fs.readFileSync(file, "utf8"));
+    return { ...config, projects: config.projects ?? {} };
+  } catch {
+    return { projects: {} };
+  }
+}
+
+function writeConfig(file, config) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = `${file}.tmp`;
+  fs.writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(temporary, file);
+}
+
+function parseSite(text) {
+  const url = URL.canParse(text) ? new URL(text) : null;
+  const local = url && ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (!url || (url.protocol !== "https:" && !(local && url.protocol === "http:"))) {
+    throw new ConnectorError("O endereço do prédio não é válido. Copia o comando completo do site.");
+  }
+  return url.origin;
+}
+
+/**
+ * @param {{
+ *   configFile: string, claudeConfigDir?: string,
+ *   ask: (question: string) => Promise<string>, log: (text: string) => void,
+ *   fetch?: typeof globalThis.fetch, now?: () => number,
+ * }} options
+ */
+function createConnector({ configFile, claudeConfigDir, ask, log, fetch = globalThis.fetch, now = Date.now }) {
+  const config = readConfig(configFile);
+  const sessions = createClaudeSessions({ configDir: claudeConfigDir, readMessages: false });
+  const buildReport = createReportBuilder();
+  let lastBody = null;
+  let lastSentAt = -Infinity;
+  let retryAt = -Infinity;
+  let retryDelay = 0;
+  let asking = false;
+
+  const post = async (route, body, headers = {}) =>
+    fetch(`${config.site}${route}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body,
+      redirect: "error",
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+  const save = () => writeConfig(configFile, config);
+
+  const undecidedProjects = () => [
+    ...new Set(sessions.list().map((session) => session.workspace)),
+  ].filter((workspace) => !Object.hasOwn(config.projects, workspace));
+
+  const askAboutProjects = async () => {
+    for (let pending = undecidedProjects(); pending.length > 0; pending = undecidedProjects()) {
+      const [workspace] = pending;
+      log(`\nProjeto encontrado: ${workspace}`);
+      const name = cleanName(await ask("Nome a mostrar no prédio (Enter para o esconder): "));
+      config.projects[workspace] = name ? { name } : { hidden: true };
+      save();
+    }
+  };
+
+  const describe = ({ agents }) =>
+    agents.length === 0
+      ? "  (nenhum agente)"
+      : agents
+          .map((agent) => `  ${agent.name}: ${agent.status === "working" ? "a trabalhar" : "parado"}`)
+          .join("\n");
+
+  return {
+    /**
+     * Pairs with the site when given a code, and settles what is shared.
+     * @param {{ site?: string, code?: string, chooseAgain?: boolean }} [options]
+     */
+    async start({ site, code, chooseAgain = false } = {}) {
+      if (code) {
+        config.site = parseSite(site ?? "");
+        const response = await post("/api/connect/claim", JSON.stringify({ code })).catch(() => {
+          throw new ConnectorError("Não consegui ligar ao prédio. Verifica a internet e tenta de novo.");
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || typeof result.token !== "string") {
+          throw new ConnectorError(result.error ?? "O prédio não aceitou o código.");
+        }
+        config.token = result.token;
+        save();
+      }
+      if (!config.site || !config.token) {
+        throw new ConnectorError('Falta ligar este PC. No site, carrega em "Ligar os meus agentes".');
+      }
+      if (chooseAgain) config.projects = {};
+      sessions.poll();
+      const needsConfirmation = undecidedProjects().length > 0;
+      await askAboutProjects();
+      log(`\nÉ isto que o prédio vai ver:\n${describe(buildReport(sessions.list(), config.projects))}`);
+      log("As conversas, os ficheiros e as pastas nunca são enviados.");
+      if (needsConfirmation && !/^s(im)?$/i.test((await ask("\nPartilhar? (s/n) ")).trim())) {
+        config.projects = {};
+        save();
+        throw new ConnectorError("Nada foi partilhado.");
+      }
+    },
+
+    /** Called every second: sends changes, and a sign of life once a minute. */
+    async tick() {
+      sessions.poll();
+      if (!asking && undecidedProjects().length > 0) {
+        asking = true;
+        void askAboutProjects().finally(() => (asking = false));
+      }
+      const body = JSON.stringify(buildReport(sessions.list(), config.projects));
+      const time = now();
+      const due = body === lastBody ? HEARTBEAT_MS : MIN_SEND_INTERVAL_MS;
+      if (time < retryAt || time - lastSentAt < due) return;
+      const response = await post("/api/report", body, { Authorization: `Bearer ${config.token}` }).catch(
+        () => null,
+      );
+      if (response?.status === 401) {
+        throw new ConnectorError(
+          'Esta ligação foi terminada. Para voltar, carrega em "Ligar os meus agentes" no site.',
+        );
+      }
+      if (!response?.ok) {
+        if (retryDelay === 0) log("Sem ligação ao prédio. Vou continuar a tentar.");
+        retryDelay = Math.min(MAX_RETRY_MS, retryDelay * 2 || MIN_SEND_INTERVAL_MS);
+        retryAt = time + retryDelay;
+        return;
+      }
+      if (retryDelay > 0) log("Ligação ao prédio recuperada.");
+      retryDelay = 0;
+      retryAt = -Infinity;
+      lastBody = body;
+      lastSentAt = time;
+    },
+
+    /** Empties the floor straight away instead of waiting for it to time out. */
+    async stop() {
+      await post("/api/report", JSON.stringify({ agents: [] }), {
+        Authorization: `Bearer ${config.token}`,
+      }).catch(() => null);
+    },
+  };
+}
+
+module.exports = { ConnectorError, createConnector, createReportBuilder };
