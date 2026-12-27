@@ -1,0 +1,4 @@
+/.next/
+/public/office-assets/
+/public/connect.cjs
+next-env.d.ts

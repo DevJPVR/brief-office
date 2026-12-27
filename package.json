@@ -3,6 +3,9 @@
   "version": "0.1.4",
   "private": true,
   "license": "MIT",
+  "workspaces": [
+    "apps/building"
+  ],
   "scripts": {
     "dev": "node server/index.js --dev",
     "dev:https": "node server/index.js --dev --https",
@@ -11,6 +14,8 @@
     "local-agents": "node server/local-agents-gateway-adapter.js",
     "build": "next build",
     "start": "node server/index.js",
+    "building": "npm run dev -w @claw3d/building",
+    "building:build": "npm run build -w @claw3d/building",
     "lint": "eslint .",
     "cleanup:ux-artifacts": "node scripts/cleanup-ux-artifacts.mjs",
     "sync:gateway-client": "node scripts/sync-openclaw-gateway-client.ts",

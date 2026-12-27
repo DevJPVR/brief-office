@@ -1,0 +1,21 @@
+{
+  "name": "@claw3d/building",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "prepare-public": "node scripts/prepare-public.mjs",
+    "dev": "npm run prepare-public && next dev --port 3100",
+    "build": "npm run prepare-public && next build",
+    "start": "next start --port 3100"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.35.0",
+    "next": "16.1.7",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.2"
+  }
+}
