@@ -44,6 +44,8 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 
 The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. If the user allows it on the settings page, it also sends how much each session did today, in numbers only: tokens, requests, files changed, commands and minutes. The agents mention them in their conversations on the rooftop (`lib/talk.ts`), which are written in advance and use no AI model. The building keeps when each agent worked for 90 days and shows that history only to its own user.
 
+People can rename or remove their own agents in the building ("Gerir os meus agentes"). The choice is kept there, by the project name the connector sends (`lib/choices.ts`), so it applies at once and to every computer of that person.
+
 There are two ways to run it:
 
 - **Installer** (`lib/installer.ts`): made in the browser with a one-time code inside. It downloads the official Node.js, checks its hash, puts everything in `~/.claw3d-building` and starts with the computer (a LaunchAgent on macOS, a `Run` registry entry on Windows). It has no window. People choose what to show at `http://127.0.0.1:47821`, which only answers to that computer. Nothing is shared before they do. With "show new projects" on, a new project appears under its folder name.

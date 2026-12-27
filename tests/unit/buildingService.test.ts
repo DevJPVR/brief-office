@@ -184,7 +184,7 @@ describe("building reports", () => {
   it("never_sends_emails_or_secrets_in_the_view", async () => {
     await building.report(await connect(admin), { agents: [agent()] });
     const view = await building.view(admin);
-    expect(Object.keys(view).sort()).toEqual(["blocked", "floors", "me"]);
+    expect(Object.keys(view).sort()).toEqual(["blocked", "floors", "me", "myAgents"]);
     expect(Object.keys(view.floors[0]).sort()).toEqual(["agents", "id", "name", "online"]);
     expect(Object.keys(view.floors[0].agents[0]).sort()).toEqual(["id", "name", "status"]);
     expect(JSON.stringify(view)).not.toContain("@");

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { listMyAgents, shownName, type Choice, type Choices, type MyAgent } from "./choices";
 import type { Store } from "./store";
 
 /** What an agent did today, in numbers. Only there when its user chose to share it. */
@@ -8,6 +9,8 @@ export type Floor = { id: string; name: string; online: boolean; agents: FloorAg
 export type BuildingView = {
   me: { id: string; isAdmin: boolean };
   floors: Floor[];
+  /** Only the caller's own, including the ones they removed. */
+  myAgents: MyAgent[];
   /** People without access. Always empty for anyone but the admin. */
   blocked: { id: string; name: string }[];
 };
@@ -34,11 +37,15 @@ const MAX_MEMBERS = 60;
 const MAX_AGENTS = 20;
 const MAX_DEVICES = 5;
 const MAX_NAME = 40;
+/** Leaves room for the number of a second session. */
+const MAX_CHOSEN_NAME = 36;
+const MAX_CHOICES = 100;
 const TODAY_KEYS = ["tokens", "tasks", "files", "commands", "minutes"] as const;
 const MAX_SESSIONS_PER_MEMBER = 5;
 
 // One hash holds the present state, so showing the building costs one command:
-//   member:<id>, blocked:<id>, session:<sha256>, device:<id>:<device>, report:<id>:<device>
+//   member:<id>, blocked:<id>, session:<sha256>, device:<id>:<device>, report:<id>:<device>,
+//   agents:<id> (names people gave their agents here, and the ones they removed)
 // History is kept apart, in one hash per person and day that expires by itself.
 const HASH = "building";
 
@@ -149,6 +156,17 @@ export function createBuilding({
     );
   };
 
+  const choicesOf = (fields: Fields, memberId: string): Choices => parse<Choices>(fields[`agents:${memberId}`]) ?? {};
+
+  const liveReports = (fields: Fields, memberId: string) =>
+    entries<Report>(fields, `report:${memberId}:`).filter(({ value }) => now() - value.at <= OFFLINE_AFTER_MS);
+
+  const myAgents = (fields: Fields, memberId: string) =>
+    listMyAgents(
+      liveReports(fields, memberId).map(({ value }) => value.agents.map(({ name }) => name)),
+      choicesOf(fields, memberId),
+    );
+
   const lastDays = (count: number) =>
     // One more than asked, because the first of them is only partly inside the range.
     Array.from({ length: count + 1 }, (_, index) => dayOf(now() - index * DAY_MS));
@@ -159,7 +177,7 @@ export function createBuilding({
       [`device:${memberId}:`, `report:${memberId}:`].some((prefix) => field.startsWith(prefix)),
     );
     // Access ends first, so nothing new can be written while history is deleted.
-    await store.hdel(HASH, [`member:${memberId}`, ...own, ...sessions.map(({ field }) => field)]);
+    await store.hdel(HASH, [`member:${memberId}`, `agents:${memberId}`, ...own, ...sessions.map(({ field }) => field)]);
     await store.del(lastDays(HISTORY_DAYS).map((day) => historyKey(memberId, day)));
   };
 
@@ -207,23 +225,49 @@ export function createBuilding({
       const floors = entries<Member>(fields, "member:")
         .sort((a, b) => a.value.joinedAt - b.value.joinedAt || a.value.name.localeCompare(b.value.name))
         .map(({ id, value }): Floor => {
-          const live = entries<Report>(fields, `report:${id}:`).filter(
-            ({ value: report }) => now() - report.at <= OFFLINE_AFTER_MS,
-          );
+          const live = liveReports(fields, id);
+          const choices = choicesOf(fields, id);
           const agents = live.flatMap(({ id: deviceId, value: report }) =>
-            report.agents.map((agent) => ({
-              id: `${deviceId}-${agent.id}`,
-              name: agent.name,
-              status: agent.status,
-              ...(agent.today ? { today: agent.today } : {}),
-            })),
+            report.agents.flatMap((agent) => {
+              const name = shownName(agent.name, choices);
+              if (name === null) return [];
+              const { status, today } = agent;
+              return [{ id: `${deviceId}-${agent.id}`, name, status, ...(today ? { today } : {}) }];
+            }),
           );
           return { id, name: value.name, online: live.length > 0, agents };
         });
       const blocked = admin
         ? entries<{ name: string }>(fields, "blocked:").map(({ id, value }) => ({ id, name: value.name }))
         : [];
-      return { me: { id: memberId, isAdmin: admin }, floors, blocked };
+      return { me: { id: memberId, isAdmin: admin }, floors, myAgents: myAgents(fields, memberId), blocked };
+    },
+
+    /** People only ever change their own agents. */
+    async changeAgent(session: string, change: Record<string, unknown>): Promise<void> {
+      const { memberId, fields } = await authenticate(session);
+      const { project } = change;
+      if (typeof project !== "string" || !myAgents(fields, memberId).some((agent) => agent.project === project)) {
+        throw new BuildingError(404, "Esse agente já não está ligado.");
+      }
+      let choice: Choice | null = null;
+      if (hasOnlyKeys(change, ["project", "hidden"]) && typeof change.hidden === "boolean") {
+        if (change.hidden) choice = { hidden: true };
+      } else if (hasOnlyKeys(change, ["project", "name"]) && typeof change.name === "string") {
+        const name = stripName(change.name);
+        if (!name || name.length > MAX_CHOSEN_NAME) {
+          throw new BuildingError(400, `O nome tem de ter entre 1 e ${MAX_CHOSEN_NAME} letras.`);
+        }
+        if (name !== project) choice = { name };
+      } else {
+        throw new BuildingError(400, "Pedido inválido.");
+      }
+      const others = Object.entries(choicesOf(fields, memberId)).filter(([key]) => key !== project);
+      if (choice && others.length >= MAX_CHOICES) {
+        throw new BuildingError(409, "Já alteraste demasiados agentes. Repõe algum primeiro.");
+      }
+      const choices: Choices = Object.fromEntries(choice ? [...others, [project, choice]] : others);
+      await store.hset(HASH, { [`agents:${memberId}`]: JSON.stringify(choices) });
     },
 
     /** Only ever the caller's own history: there is no way to ask for someone else's. */
@@ -240,7 +284,11 @@ export function createBuilding({
       const open = entries<Report>(fields, `report:${memberId}:`)
         .flatMap(({ value }) => openPeriods(value))
         .map(({ name, since, until, ongoing }): Period => ({ name, since, until, ongoing }));
-      return [...open, ...closed].filter(({ since }) => since >= from).sort((a, b) => b.since - a.since);
+      const choices = choicesOf(fields, memberId);
+      return [...open, ...closed]
+        .filter(({ since }) => since >= from)
+        .map((period) => ({ ...period, name: shownName(period.name, choices) ?? period.name }))
+        .sort((a, b) => b.since - a.since);
     },
 
     /** People delete their own account; the admin takes away someone's access. */
@@ -301,16 +349,18 @@ export function createBuilding({
     async report(token: string, body: unknown): Promise<void> {
       const [memberId, deviceId, key] = token.split(".");
       const reportField = `report:${memberId}:${deviceId}`;
-      const [savedDevice, savedReport] = key
-        ? await store.hmget(HASH, [`device:${memberId}:${deviceId}`, reportField])
+      const [savedDevice, savedReport, savedChoices] = key
+        ? await store.hmget(HASH, [`device:${memberId}:${deviceId}`, reportField, `agents:${memberId}`])
         : [];
       const device = parse<Device>(savedDevice);
       if (!device || !timingSafeEqual(Buffer.from(device.hash), Buffer.from(sha256(key)))) {
         throw new BuildingError(401, "Esta ligação foi terminada.");
       }
+      const choices = parse<Choices>(savedChoices) ?? {};
       const previous = new Map(openPeriods(parse<Report>(savedReport)).map((period) => [period.agentId, period]));
       const agents = parseAgents(body).map((agent): ReportedAgent => {
-        if (agent.status !== "working") return agent;
+        // Removed agents leave no history from then on.
+        if (agent.status !== "working" || shownName(agent.name, choices) === null) return agent;
         const period = previous.get(agent.id);
         const continues = period?.ongoing && period.name === agent.name;
         if (continues) previous.delete(agent.id);

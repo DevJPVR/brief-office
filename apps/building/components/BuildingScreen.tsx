@@ -6,6 +6,7 @@ import type { BuildingView, Floor } from "@building/lib/service";
 import { buildLevels, floorStatus, ROOFTOP, rooftopStatus } from "@building/lib/floors";
 import dynamic from "next/dynamic";
 import { twMerge as cn } from "tailwind-merge";
+import { AgentsPanel, type AgentChange } from "./AgentsPanel";
 import { ConnectHelp } from "./ConnectHelp";
 import { HistoryPanel } from "./HistoryPanel";
 import { OfficeScene } from "./OfficeScene";
@@ -22,6 +23,7 @@ const OVERVIEW = "predio";
 type Panel =
   | { kind: "connect"; code: string }
   | { kind: "history" }
+  | { kind: "agents" }
   | { kind: "blocked" }
   | { kind: "remove"; floor: Floor };
 
@@ -52,6 +54,7 @@ function FloorButton({ label, status, active, onClick }: {
 const titleOf = (panel: Panel, myId: string) => {
   if (panel.kind === "connect") return "Ligar os meus agentes";
   if (panel.kind === "history") return "O meu histórico";
+  if (panel.kind === "agents") return "Gerir os meus agentes";
   if (panel.kind === "blocked") return "Acessos retirados";
   return panel.floor.id === myId ? "Apagar a tua conta?" : `Retirar acesso a ${panel.floor.name}?`;
 };
@@ -136,6 +139,11 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       await callApi(`/api/members/${id}/access`, "POST");
       await refresh();
     });
+  const changeAgent = (change: AgentChange) =>
+    act(async () => {
+      await callApi("/api/agents", "POST", change);
+      await refresh();
+    });
   const logout = () =>
     act(async () => {
       await callApi("/api/logout", "POST");
@@ -176,6 +184,9 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
           ))}
         </nav>
         <Button disabled={busy} className={PRIMARY} onClick={() => void connect()}>Ligar os meus agentes</Button>
+        {view.myAgents.length > 0 ? (
+          <Button onClick={() => openPanel({ kind: "agents" })}>Gerir os meus agentes</Button>
+        ) : null}
         <Button onClick={() => openPanel({ kind: "history" })}>O meu histórico</Button>
         {floor && (mine || me.isAdmin) ? (
           <Button disabled={busy} className={DANGER} onClick={() => openPanel({ kind: "remove", floor })}>
@@ -222,6 +233,9 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
             </h2>
             {panel.kind === "connect" ? <ConnectHelp code={panel.code} /> : null}
             {panel.kind === "history" ? <HistoryPanel /> : null}
+            {panel.kind === "agents" ? (
+              <AgentsPanel agents={view.myAgents} busy={busy} onChange={(change) => void changeAgent(change)} />
+            ) : null}
             {panel.kind === "blocked" ? (
               <ul className="flex flex-col gap-2">
                 {blocked.map((person) => (

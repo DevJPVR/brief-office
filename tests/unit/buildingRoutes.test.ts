@@ -16,6 +16,7 @@ const load = async () => ({
   history: await import("../../apps/building/app/api/history/route"),
   member: await import("../../apps/building/app/api/members/[id]/route"),
   access: await import("../../apps/building/app/api/members/[id]/access/route"),
+  agents: await import("../../apps/building/app/api/agents/route"),
   connect: await import("../../apps/building/app/api/connect/route"),
   claim: await import("../../apps/building/app/api/connect/claim/route"),
   report: await import("../../apps/building/app/api/report/route"),
@@ -144,7 +145,7 @@ describe("building routes", () => {
       .readdirSync(API, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith("route.ts"));
     expect(routes.sort()).toEqual([
-      "building/route.ts", "connect/claim/route.ts", "connect/route.ts", "history/route.ts",
+      "agents/route.ts", "building/route.ts", "connect/claim/route.ts", "connect/route.ts", "history/route.ts",
       "login/callback/route.ts", "login/route.ts", "logout/route.ts", "members/[id]/access/route.ts",
       "members/[id]/route.ts", "report/route.ts",
     ]);
@@ -154,11 +155,13 @@ describe("building routes", () => {
     expect((await api.building.GET(get())).status).toBe(401);
     expect((await api.history.GET(get())).status).toBe(401);
     expect((await api.connect.POST(request({}))).status).toBe(401);
+    expect((await api.agents.POST(request({ project: "Site", hidden: true }))).status).toBe(401);
   });
 
   it("rejects_changes_from_other_sites", async () => {
     const { session: cookie } = await signIn();
     expect((await api.connect.POST(request({}, { cookie, origin: "https://evil.example" }))).status).toBe(403);
+    expect((await api.agents.POST(request({}, { cookie, origin: "https://evil.example" }))).status).toBe(403);
     const withoutOrigin = request({}, { cookie });
     withoutOrigin.headers.delete("origin");
     expect((await api.connect.POST(withoutOrigin)).status).toBe(403);
@@ -181,7 +184,9 @@ describe("building routes", () => {
       periods: [{ name: "Site", ongoing: true }],
     });
     expect(await (await api.history.GET(get(admin, "/api/history?days=7"))).json()).toEqual({ periods: [] });
-    const { me } = await (await api.building.GET(get(rita))).json();
+    expect((await api.agents.POST(request({ project: "Site", name: "Loja" }, { cookie: rita }))).status).toBe(200);
+    const { me, floors } = await (await api.building.GET(get(rita))).json();
+    expect(floors[1].agents).toMatchObject([{ name: "Loja" }]);
     const params = { params: Promise.resolve({ id: me.id }) };
     expect((await api.member.DELETE(request(undefined, { cookie: admin }, "DELETE"), params)).status).toBe(200);
     expect((await api.building.GET(get(rita))).status).toBe(401);
