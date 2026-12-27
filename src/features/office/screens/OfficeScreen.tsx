@@ -610,6 +610,8 @@ type ChatHistoryResult = {
 };
 
 type SessionsListEntry = {
+  /** When present, the gateway knows whether the session is running (null: idle). */
+  activeRunId?: string | null;
   key?: string;
   updatedAt?: number | null;
   origin?: { label?: string | null } | null;
@@ -793,6 +795,7 @@ const inferRunningFromAgentSessions = async (params: {
   latestSessionUpdatedAtMs: number;
   inspectedSessions: string[];
   inferenceSource: string;
+  runId?: string;
 }> => {
   const sessionsResult = await params.client.call<SessionsListResult>(
     "sessions.list",
@@ -826,6 +829,20 @@ const inferRunningFromAgentSessions = async (params: {
     const base = label ? `${key} [${label}]` : key;
     return `${base} @${updatedAt}`;
   });
+  if (sessions.length > 0 && sessions.every((entry) => entry.activeRunId !== undefined)) {
+    const active = sessions.find((entry) => entry.activeRunId);
+    return {
+      inferredRunning: Boolean(active),
+      sessionKey: active?.key?.trim() ?? "",
+      lastRole: "none",
+      lastText: "",
+      messageCount: 0,
+      latestSessionUpdatedAtMs,
+      inspectedSessions,
+      inferenceSource: "sessions.list.active-run",
+      runId: active?.activeRunId ?? undefined,
+    };
+  }
   const sessionKeys = sessions
     .map((entry) => entry.key?.trim() ?? "")
     .filter((key) => key.length > 0);
@@ -1753,12 +1770,16 @@ export function OfficeScreen({
         if (connectionEpochAtStart !== connectionEpochRef.current) {
           return;
         }
+        let hydratedSeeds: Parameters<typeof hydrateAgents>[0] = [];
         executeStudioBootstrapLoadCommands({
           commands,
           setGatewayConfigSnapshot: (val: GatewayModelPolicySnapshot) => {
             gatewayConfigSnapshot.current = val;
           },
-          hydrateAgents,
+          hydrateAgents: (seeds, selectedAgentId) => {
+            hydratedSeeds = seeds;
+            hydrateAgents(seeds, selectedAgentId);
+          },
           dispatchUpdateAgent: (agentId, patch) => {
             dispatch({ type: "updateAgent", agentId, patch });
           },
@@ -1767,7 +1788,17 @@ export function OfficeScreen({
         if (connectionEpochAtStart !== connectionEpochRef.current) {
           return;
         }
-        const refreshedAgents = stateRef.current.agents;
+        // stateRef only catches up after the next render, so agents that were just
+        // added (all of them, on the first load) are not in it yet.
+        const refreshedAgents = hydratedSeeds.map(
+          ({ agentId, name }) =>
+            stateRef.current.agents.find((agent) => agent.agentId === agentId) ?? {
+              agentId,
+              name,
+              status: "idle" as const,
+              runId: null,
+            },
+        );
         const debugCollector: OfficeDebugRow[] = [];
         const inferredByAgentId = new Map<string, boolean>();
         await Promise.all(
@@ -1801,7 +1832,7 @@ export function OfficeScreen({
                 patch: {
                   status: nextStatus,
                   runId: inferredRunning
-                    ? (agent.runId ?? `inferred-${agent.agentId}`)
+                    ? (inference.runId ?? agent.runId ?? `inferred-${agent.agentId}`)
                     : null,
                 },
               });
@@ -2482,7 +2513,7 @@ export function OfficeScreen({
   const requestAgentHistoryRefresh = useCallback(
     async (params: {
       agentId: string;
-      reason: "chat-final-no-trace" | "run-start-no-chat";
+      reason: "chat-final-no-trace" | "run-start-no-chat" | "session-updated" | "chat-opened";
       sessionKey?: string;
     }) => {
       if (status !== "connected") return;
@@ -2885,6 +2916,17 @@ export function OfficeScreen({
       ) {
         return;
       }
+      if (event.event === "agents.changed") {
+        void loadAgents({ silent: true });
+        return;
+      }
+      if (event.event === "session.updated") {
+        const agentId = (event.payload as { agentId?: unknown } | undefined)?.agentId;
+        if (typeof agentId === "string") {
+          void requestAgentHistoryRefresh({ agentId, reason: "session-updated" });
+        }
+        return;
+      }
       taskBoardEventHandlerRef.current(event);
       runtimeHandler.handleEvent(event);
     });
@@ -3058,6 +3100,12 @@ export function OfficeScreen({
       null)
     : null;
   const selectedLocalChatAgentId = focusedChatAgent?.agentId ?? null;
+  const focusedChatNeedsHistory =
+    chatOpen && focusedChatAgent?.sessionCreated === true && focusedChatAgent.historyLoadedAt === null;
+  useEffect(() => {
+    if (!focusedChatNeedsHistory || !selectedLocalChatAgentId) return;
+    void requestAgentHistoryRefresh({ agentId: selectedLocalChatAgentId, reason: "chat-opened" });
+  }, [focusedChatNeedsHistory, requestAgentHistoryRefresh, selectedLocalChatAgentId]);
   const agentEditorAgent = agentEditorAgentId
     ? (state.agents.find((agent) => agent.agentId === agentEditorAgentId) ?? null)
     : null;

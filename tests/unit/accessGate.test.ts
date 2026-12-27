@@ -9,6 +9,17 @@ describe("createAccessGate", () => {
     expect(gate.allowUpgrade({ headers: {} })).toBe(true);
   });
 
+  it("rejects cross-site upgrades when token is unset", async () => {
+    const { createAccessGate } = await import("../../server/access-gate");
+    const gate = createAccessGate({ token: "" });
+    const allow = (origin: string, host = "localhost:3000") =>
+      gate.allowUpgrade({ headers: { origin, host } });
+    expect(allow("http://localhost:3000")).toBe(true);
+    expect(allow("https://studio.example.ts.net", "studio.example.ts.net")).toBe(true);
+    expect(allow("https://evil.example")).toBe(false);
+    expect(allow("null")).toBe(false);
+  });
+
   it("rejects /api requests without cookie when enabled", async () => {
     const { createAccessGate } = await import("../../server/access-gate");
     const gate = createAccessGate({ token: "abc" });

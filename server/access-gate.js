@@ -79,6 +79,19 @@ const resolveClientIp = (req) => {
   return req.socket?.remoteAddress || "unknown";
 };
 
+// WebSockets are not covered by CORS, so without a token any website open in the
+// browser could reach the gateway through Studio unless its origin is checked.
+const isTrustedUpgradeOrigin = (req) => {
+  const origin = req.headers?.origin;
+  if (!origin) return true;
+  try {
+    const { host, hostname } = new URL(origin);
+    return ["localhost", "127.0.0.1", "[::1]"].includes(hostname) || host === req.headers.host;
+  } catch {
+    return false;
+  }
+};
+
 function createAccessGate(options) {
   const token = String(options?.token ?? "").trim();
   const cookieName = String(options?.cookieName ?? "studio_access").trim() || "studio_access";
@@ -133,7 +146,7 @@ function createAccessGate(options) {
   };
 
   const allowUpgrade = (req) => {
-    if (!enabled) return true;
+    if (!enabled) return isTrustedUpgradeOrigin(req);
     return getAuthState(req).authorized;
   };
 
