@@ -15,6 +15,7 @@
     "build": "next build",
     "start": "node server/index.js",
     "building": "npm run dev -w @claw3d/building",
+    "building:login": "node apps/building/scripts/fake-google.mjs",
     "building:build": "npm run build -w @claw3d/building",
     "lint": "eslint .",
     "cleanup:ux-artifacts": "node scripts/cleanup-ux-artifacts.mjs",

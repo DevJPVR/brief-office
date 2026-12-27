@@ -17,18 +17,6 @@ export function Button({ className, ...props }: ComponentProps<"button">) {
   );
 }
 
-export function Field({ label, ...props }: { label: string } & ComponentProps<"input">) {
-  return (
-    <label className="flex flex-col gap-1 text-sm text-white/75">
-      {label}
-      <input
-        className="rounded-lg border border-white/20 bg-black/50 px-3 py-2 text-base text-white focus-visible:outline-2 focus-visible:outline-amber-300"
-        {...props}
-      />
-    </label>
-  );
-}
-
 export function EntrancePage({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex h-full items-center justify-center bg-[#1a1008] p-4 text-white">
@@ -71,5 +59,15 @@ export function CopyBox({ label, text }: { label: string; text: string }) {
         {text}
       </code>
     </div>
+  );
+}
+
+export function PrivacyNote() {
+  return (
+    <p className="text-xs leading-relaxed text-white/60">
+      As pessoas do prédio vêem o teu nome, os nomes que deres aos agentes e se estão a trabalhar. Fica guardado durante
+      90 dias quando cada agente trabalhou, e só tu vês esse histórico no prédio. As conversas e os ficheiros nunca saem
+      do teu PC.
+    </p>
   );
 }

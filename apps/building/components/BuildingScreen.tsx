@@ -4,16 +4,23 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, callApi, messageOf } from "@building/lib/client";
 import type { BuildingView, Floor } from "@building/lib/service";
 import { twMerge as cn } from "tailwind-merge";
+import { HistoryPanel } from "./HistoryPanel";
 import { OfficeScene } from "./OfficeScene";
-import { Button, CopyBox, EntrancePage, ErrorText } from "./ui";
+import { SignIn } from "./SignIn";
+import { Button, CopyBox, EntrancePage, ErrorText, PrivacyNote } from "./ui";
 
 const REFRESH_MS = 10_000;
 const ATRIUM = "atrio";
+// More characters than this make the shared scene slow and unreadable.
+const MAX_ATRIUM_AGENTS = 40;
 
 type Panel =
-  | { kind: "invite"; title: string; note: string; link: string }
   | { kind: "connect"; code: string }
+  | { kind: "history" }
+  | { kind: "blocked" }
   | { kind: "remove"; floor: Floor };
+
+const DANGER = "border-red-400/30 bg-red-950/30 text-red-100 hover:border-red-300/60";
 
 const floorStatus = ({ online, agents }: Floor) => {
   if (!online) return "desligado";
@@ -45,6 +52,13 @@ function FloorButton({ label, status, active, onClick }: {
   );
 }
 
+const titleOf = (panel: Panel, myId: string) => {
+  if (panel.kind === "connect") return "Ligar os meus agentes";
+  if (panel.kind === "history") return "O meu histórico";
+  if (panel.kind === "blocked") return "Acessos retirados";
+  return panel.floor.id === myId ? "Apagar a tua conta?" : `Retirar acesso a ${panel.floor.name}?`;
+};
+
 function ConnectHelp({ code }: { code: string }) {
   const { origin } = window.location;
   const command = (curl: string) => `${curl} -fsSL ${origin}/connect.cjs -o connect.cjs && node connect.cjs ${origin} ${code}`;
@@ -59,14 +73,14 @@ function ConnectHelp({ code }: { code: string }) {
       <CopyBox label="macOS ou Linux" text={command("curl")} />
       <CopyBox label="Windows (PowerShell)" text={windows} />
       <p className="text-sm text-white/75">
-        Escolhes no terminal que projetos aparecem e com que nome. Só é enviado esse nome e se o agente está a
-        trabalhar ou parado.
+        Escolhes no terminal que projetos aparecem e com que nome. Podes ligar até 5 PCs.
       </p>
+      <PrivacyNote />
     </>
   );
 }
 
-export function BuildingScreen() {
+export function BuildingScreen({ problem }: { problem: string | null }) {
   const [view, setView] = useState<BuildingView | null>(null);
   const [access, setAccess] = useState<"loading" | "in" | "out">("loading");
   const [offline, setOffline] = useState(false);
@@ -102,18 +116,14 @@ export function BuildingScreen() {
   }, [refresh]);
 
   const floor = view?.floors.find((entry) => entry.id === selected) ?? null;
-  const agents = useMemo(
-    () => floor?.agents ?? view?.floors.flatMap((entry) => entry.agents.map((agent) => ({ ...agent, id: `${entry.id}-${agent.id}` }))) ?? [],
-    [floor, view],
-  );
+  const agents = useMemo(() => {
+    if (floor) return floor.agents;
+    return (view?.floors.flatMap((entry) => entry.agents) ?? [])
+      .sort((a, b) => Number(b.status === "working") - Number(a.status === "working"))
+      .slice(0, MAX_ATRIUM_AGENTS);
+  }, [floor, view]);
 
-  if (access === "out") {
-    return (
-      <EntrancePage title="Este prédio é só para convidados">
-        <p className="text-sm text-white/75">Para entrar, abre o link de convite que o dono do prédio te enviou.</p>
-      </EntrancePage>
-    );
-  }
+  if (access === "out") return <SignIn problem={problem} />;
   if (!view) {
     return (
       <EntrancePage title={offline ? "Sem ligação ao prédio" : "A abrir o prédio…"}>
@@ -138,18 +148,6 @@ export function BuildingScreen() {
     setError("");
     setPanel(next);
   };
-  const createLink = (returning?: Floor) =>
-    act(async () => {
-      const { code } = await callApi<{ code: string }>("/api/invites", "POST", returning ? { memberId: returning.id } : {});
-      openPanel({
-        kind: "invite",
-        title: returning ? `Link de regresso para ${returning.name}` : "Convite",
-        note: returning
-          ? "Dá acesso ao andar desta pessoa noutro browser. Serve uma vez e dura 24 horas."
-          : "Envia este link a uma pessoa. Serve uma vez e dura 24 horas.",
-        link: `${window.location.origin}/convite#${returning ? "regresso-" : ""}${code}`,
-      });
-    });
   const connect = () =>
     act(async () => {
       const { code } = await callApi<{ code: string }>("/api/connect", "POST", {});
@@ -162,8 +160,18 @@ export function BuildingScreen() {
       openPanel(null);
       await refresh();
     });
+  const restore = (id: string) =>
+    act(async () => {
+      await callApi(`/api/members/${id}/access`, "POST");
+      await refresh();
+    });
+  const logout = () =>
+    act(async () => {
+      await callApi("/api/logout", "POST");
+      setAccess("out");
+    });
 
-  const { me, floors } = view;
+  const { me, floors, blocked } = view;
   const mine = floor?.id === me.id;
   const allAgents = floors.reduce((total, entry) => total + entry.agents.length, 0);
 
@@ -190,19 +198,18 @@ export function BuildingScreen() {
           ))}
         </nav>
         <Button disabled={busy} onClick={() => void connect()}>Ligar os meus agentes</Button>
-        {me.isOwner ? <Button disabled={busy} onClick={() => void createLink()}>Convidar</Button> : null}
-        {floor && me.isOwner && !mine ? (
-          <Button disabled={busy} onClick={() => void createLink(floor)}>Link de regresso</Button>
-        ) : null}
-        {floor && !floor.isOwner && (me.isOwner || mine) ? (
-          <Button
-            disabled={busy}
-            className="border-red-400/30 bg-red-950/30 text-red-100 hover:border-red-300/60"
-            onClick={() => openPanel({ kind: "remove", floor })}
-          >
-            {mine ? "Sair do prédio" : `Remover ${floor.name}`}
+        <Button onClick={() => openPanel({ kind: "history" })}>O meu histórico</Button>
+        {floor && (mine || me.isAdmin) ? (
+          <Button disabled={busy} className={DANGER} onClick={() => openPanel({ kind: "remove", floor })}>
+            {mine ? "Apagar a minha conta" : `Retirar acesso a ${floor.name}`}
           </Button>
         ) : null}
+        {blocked.length > 0 ? (
+          <Button onClick={() => openPanel({ kind: "blocked" })}>Acessos retirados ({blocked.length})</Button>
+        ) : null}
+        <Button disabled={busy} className="mt-auto border-white/15 bg-transparent text-white/75" onClick={() => void logout()}>
+          Terminar sessão
+        </Button>
         {panel ? null : <ErrorText>{error}</ErrorText>}
       </aside>
 
@@ -220,28 +227,32 @@ export function BuildingScreen() {
             className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl border border-amber-400/20 bg-[#140c06] p-6 text-white shadow-2xl"
           >
             <h2 id="panel-title" className="text-lg font-semibold">
-              {panel.kind === "invite"
-                ? panel.title
-                : panel.kind === "connect"
-                  ? "Ligar os meus agentes"
-                  : panel.floor.id === me.id
-                    ? "Sair do prédio?"
-                    : `Remover ${panel.floor.name}?`}
+              {titleOf(panel, me.id)}
             </h2>
-            {panel.kind === "invite" ? (
-              <>
-                <p className="text-sm text-white/75">{panel.note}</p>
-                <CopyBox label="Link" text={panel.link} />
-              </>
-            ) : null}
             {panel.kind === "connect" ? <ConnectHelp code={panel.code} /> : null}
+            {panel.kind === "history" ? <HistoryPanel /> : null}
+            {panel.kind === "blocked" ? (
+              <ul className="flex flex-col gap-2">
+                {blocked.map((person) => (
+                  <li key={person.id} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 truncate">{person.name}</span>
+                    <Button disabled={busy} onClick={() => void restore(person.id)}>
+                      Voltar a dar acesso
+                    </Button>
+                  </li>
+                ))}
+                {blocked.length === 0 ? <li className="text-sm text-white/60">Ninguém tem o acesso retirado.</li> : null}
+              </ul>
+            ) : null}
             {panel.kind === "remove" ? (
               <>
                 <p className="text-sm text-white/75">
-                  O andar e a ligação aos agentes são apagados. Para voltar é preciso um convite novo.
+                  {panel.floor.id === me.id
+                    ? "O teu andar, o histórico e as ligações aos teus PCs são apagados e não se podem recuperar. Podes voltar a entrar quando quiseres, com tudo vazio."
+                    : "O andar, o histórico e as ligações desta pessoa são apagados e não se podem recuperar. Ela não consegue voltar a entrar até lhe dares acesso."}
                 </p>
-                <Button disabled={busy} className="border-red-400/40 bg-red-950/40 text-red-100" onClick={() => void remove(panel.floor)}>
-                  {panel.floor.id === me.id ? "Sair" : "Remover"}
+                <Button disabled={busy} className={DANGER} onClick={() => void remove(panel.floor)}>
+                  {panel.floor.id === me.id ? "Apagar tudo" : "Retirar acesso"}
                 </Button>
               </>
             ) : null}

@@ -22,5 +22,5 @@ let building: Building | undefined;
 export const getBuilding = (): Building =>
   (building ??= createBuilding({
     store: createStore(),
-    ownerKey: process.env.BUILDING_OWNER_KEY ?? "",
+    adminEmail: process.env.ADMIN_EMAIL ?? "",
   }));

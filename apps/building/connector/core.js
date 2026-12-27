@@ -143,6 +143,7 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
       const needsConfirmation = undecidedProjects().length > 0;
       await askAboutProjects();
       log(`\nÉ isto que o prédio vai ver:\n${describe(buildReport(sessions.list(), config.projects))}`);
+      log("Quando cada agente trabalhou fica no teu histórico durante 90 dias, e só tu o vês no prédio.");
       log("As conversas, os ficheiros e as pastas nunca são enviados.");
       if (needsConfirmation && !/^s(im)?$/i.test((await ask("\nPartilhar? (s/n) ")).trim())) {
         config.projects = {};

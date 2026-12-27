@@ -1,9 +1,12 @@
+import type { LoginAttempt } from "./google";
 import { BuildingError, SESSION_SECONDS } from "./service";
 
-const COOKIE = "building_session";
+const SESSION_COOKIE = "building_session";
+const ATTEMPT_COOKIE = "building_login";
+const ATTEMPT_SECONDS = 10 * 60;
 const MAX_BODY_BYTES = 16 * 1024;
 
-const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
 
 /** Runs a handler and turns its result or error into a JSON response. */
@@ -27,18 +30,37 @@ export const requireSameOrigin = (request: Request) => {
   }
 };
 
-export const readSession = (request: Request): string => {
+const readCookie = (request: Request, wanted: string): string => {
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const [name, value] = part.trim().split("=");
-    if (name === COOKIE) return value ?? "";
+    if (name === wanted) return value ?? "";
   }
   return "";
 };
 
-export const withSession = (session: string) =>
-  json({ ok: true }, 200, {
-    "Set-Cookie": `${COOKIE}=${session}; Path=/; Max-Age=${SESSION_SECONDS}; HttpOnly; Secure; SameSite=Lax`,
-  });
+const cookie = (name: string, value: string, seconds: number) =>
+  `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; Secure; SameSite=Lax`;
+
+export const readSession = (request: Request) => readCookie(request, SESSION_COOKIE);
+export const sessionCookie = (session: string) => cookie(SESSION_COOKIE, session, SESSION_SECONDS);
+export const clearSessionCookie = () => cookie(SESSION_COOKIE, "", 0);
+
+export const attemptCookie = (attempt: LoginAttempt) =>
+  cookie(ATTEMPT_COOKIE, Buffer.from(JSON.stringify(attempt)).toString("base64url"), ATTEMPT_SECONDS);
+export const clearAttemptCookie = () => cookie(ATTEMPT_COOKIE, "", 0);
+export const readAttempt = (request: Request): LoginAttempt | null => {
+  try {
+    return JSON.parse(Buffer.from(readCookie(request, ATTEMPT_COOKIE), "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+};
+
+export const redirectTo = (location: string, cookies: string[]) => {
+  const headers = new Headers({ Location: location, "Cache-Control": "no-store" });
+  for (const value of cookies) headers.append("Set-Cookie", value);
+  return new Response(null, { status: 302, headers });
+};
 
 export const readBody = async (request: Request): Promise<Record<string, unknown>> => {
   const tooLarge = () => new BuildingError(413, "Pedido demasiado grande.");
