@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, callApi, messageOf } from "@building/lib/client";
 import type { BuildingView, Floor } from "@building/lib/service";
-import { ATRIUM, atriumStatus, buildLevels, floorStatus } from "@building/lib/floors";
+import { buildLevels, floorStatus, ROOFTOP, rooftopStatus } from "@building/lib/floors";
 import dynamic from "next/dynamic";
 import { twMerge as cn } from "tailwind-merge";
 import { HistoryPanel } from "./HistoryPanel";
@@ -11,13 +11,12 @@ import { OfficeScene } from "./OfficeScene";
 import { SignIn } from "./SignIn";
 import { Brand, Button, CopyBox, EntrancePage, ErrorText, PRIMARY, PrivacyNote } from "./ui";
 
+const Rooftop = dynamic(() => import("./Rooftop").then((module) => module.Rooftop), { ssr: false });
 const Tower = dynamic(() => import("./Tower").then((module) => module.Tower), { ssr: false });
 
 const REFRESH_MS = 10_000;
 /** The whole building, seen from outside. */
 const OVERVIEW = "predio";
-// More characters than this make the shared scene slow and unreadable.
-const MAX_ATRIUM_AGENTS = 40;
 
 type Panel =
   | { kind: "connect"; code: string }
@@ -113,12 +112,6 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
   }, [refresh]);
 
   const floor = view?.floors.find((entry) => entry.id === selected) ?? null;
-  const agents = useMemo(() => {
-    if (floor) return floor.agents;
-    return (view?.floors.flatMap((entry) => entry.agents) ?? [])
-      .sort((a, b) => Number(b.status === "working") - Number(a.status === "working"))
-      .slice(0, MAX_ATRIUM_AGENTS);
-  }, [floor, view]);
   const levels = useMemo(() => (view ? buildLevels(view) : []), [view]);
 
   if (access === "out") return <SignIn problem={problem} />;
@@ -172,7 +165,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
   const { me, floors, blocked } = view;
   const mine = floor?.id === me.id;
   // Also covers a floor whose owner has just left.
-  const place = floor ? floor.id : selected === ATRIUM ? ATRIUM : OVERVIEW;
+  const place = floor ? floor.id : selected === ROOFTOP ? ROOFTOP : OVERVIEW;
 
   return (
     <div className="relative flex h-full w-full flex-col-reverse bg-[#06110f] md:flex-row">
@@ -187,10 +180,10 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
             onClick={() => setSelected(OVERVIEW)}
           />
           <FloorButton
-            label="Átrio"
-            status={atriumStatus(floors)}
-            active={place === ATRIUM}
-            onClick={() => setSelected(ATRIUM)}
+            label="Cobertura"
+            status={rooftopStatus(floors)}
+            active={place === ROOFTOP}
+            onClick={() => setSelected(ROOFTOP)}
           />
           {floors.map((entry) => (
             <FloorButton
@@ -223,12 +216,12 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
           <Tower levels={levels} onEnter={setSelected} />
         ) : (
           <>
-            <OfficeScene floorId={place} title={floor?.name ?? "Átrio"} agents={agents} />
+            {floor ? <OfficeScene floorId={floor.id} title={floor.name} agents={floor.agents} /> : <Rooftop floors={floors} />}
             <div className="absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3">
               <Button className="shrink-0 bg-[#0a1d1a]" onClick={() => setSelected(OVERVIEW)}>Ver o prédio</Button>
               <p className="min-w-0 truncate rounded-lg bg-[#0a1d1a]/90 px-3 py-2 text-sm font-semibold text-white">
-                {floor?.name ?? "Átrio"}
-                <span className="ml-2 font-normal text-white/70">{floor ? floorStatus(floor) : atriumStatus(floors)}</span>
+                {floor?.name ?? "Cobertura"}
+                <span className="ml-2 font-normal text-white/70">{floor ? floorStatus(floor) : rooftopStatus(floors)}</span>
               </p>
             </div>
           </>

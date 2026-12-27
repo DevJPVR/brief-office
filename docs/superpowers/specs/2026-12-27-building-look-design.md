@@ -4,8 +4,9 @@
 
 ## Design
 
-- **Overview** (`apps/building/components/Tower.tsx`), the first thing shown after signing in: the building at night, cut open from the front. Atrium at the bottom, one floor per person, free floors up to seven, a terrace on top. Lit edges and lights mean that person is connected. Each agent sits at a desk and moves when working; the back wall shows the real name, status and agents. Clicking a floor flies into it.
+- **Overview** (`apps/building/components/Tower.tsx`), the first thing shown after signing in: the building at night, cut open from the front. One floor per person, free floors up to seven, and the shared rooftop on top. Lit edges and lights mean that person is connected. Each agent sits at a desk and moves when working; the back wall shows the real name, status and agents. Clicking a floor flies into it.
 - **Floor:** the existing 3D office with a dark theme and the brand on the wall. "Ver o prédio" goes back.
+- **Rooftop** (`Rooftop.tsx`, movement in `lib/rooftop.ts`): replaces the atrium. A giant screen with real figures and eleven activities. Agents walk between them on their own, each with its own place; clicking an activity, or its button, calls agents there, those not working first. This happens only on the screen of whoever clicks. It holds 49 agents and says so when there are more.
 - **Pages:** same colours in the side list, sign-in and history.
 
 ## Decisions

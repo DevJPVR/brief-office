@@ -1,6 +1,7 @@
 import type { BuildingView, Floor } from "./service";
 
-export const ATRIUM = "atrio";
+/** The shared place at the top of the building. */
+export const ROOFTOP = "cobertura";
 /** A building with few people still looks like a building. */
 const MIN_FLOORS = 7;
 
@@ -23,27 +24,25 @@ export const floorStatus = ({ online, agents }: Pick<Floor, "online" | "agents">
   return working > 0 ? `${total} · ${working} a trabalhar` : `${total} · ${agents.length === 1 ? "parado" : "parados"}`;
 };
 
-export const atriumStatus = (floors: Floor[]) => {
+export const rooftopStatus = (floors: Floor[]) => {
   const total = floors.reduce((sum, floor) => sum + floor.agents.length, 0);
   return `${total} ${total === 1 ? "agente" : "agentes"} de todos os andares`;
 };
 
-/** The building from the ground up: the atrium, one floor per person, then free floors. */
+/** The building from the ground up: one floor per person, free floors, and the shared rooftop. */
 export const buildLevels = ({ me, floors }: Pick<BuildingView, "me" | "floors">): Level[] => {
-  const levels: Level[] = [
-    { id: ATRIUM, number: 0, name: "Átrio", status: atriumStatus(floors), lit: true, mine: false, agents: [] },
-    ...floors.map((floor, index) => ({
-      id: floor.id,
-      number: index + 1,
-      name: floor.name,
-      status: floorStatus(floor),
-      lit: floor.online,
-      mine: floor.id === me.id,
-      agents: floor.online ? floor.agents : [],
-    })),
-  ];
-  while (levels.length <= MIN_FLOORS) {
-    levels.push({ id: null, number: levels.length, name: "Andar livre", status: "", lit: false, mine: false, agents: [] });
-  }
+  const levels: Level[] = floors.map((floor, index) => ({
+    id: floor.id,
+    number: index + 1,
+    name: floor.name,
+    status: floorStatus(floor),
+    lit: floor.online,
+    mine: floor.id === me.id,
+    agents: floor.online ? floor.agents : [],
+  }));
+  const add = (level: Pick<Level, "id" | "name" | "status" | "lit">) =>
+    levels.push({ ...level, number: levels.length + 1, mine: false, agents: [] });
+  while (levels.length < MIN_FLOORS) add({ id: null, name: "Andar livre", status: "", lit: false });
+  add({ id: ROOFTOP, name: "Cobertura", status: rooftopStatus(floors), lit: true });
   return levels;
 };
