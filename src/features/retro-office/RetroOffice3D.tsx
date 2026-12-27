@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import {
   type ComponentProps,
+  type ReactNode,
   memo,
   Suspense,
   useCallback,
@@ -154,6 +155,7 @@ import type {
   RenderAgent,
   SceneActor,
 } from "@/features/retro-office/core/types";
+import { OfficeThemeContext, RETRO_THEME, type OfficeTheme } from "@/features/retro-office/core/theme";
 import type { NavGrid } from "@/features/retro-office/core/navigation";
 import type { OfficeLayoutSnapshot } from "@/lib/office/layoutSnapshot";
 import { AgentModel as AgentObjectModel } from "@/features/retro-office/objects/agents";
@@ -2243,6 +2245,10 @@ export function RetroOffice3D({
   officeCenterSignal = 0,
   animationState = null,
   readOnly = false,
+  theme = RETRO_THEME,
+  hideHud = false,
+  sceneExtras = null,
+  overviewZoom = 56,
   storageNamespace = "default",
   layoutPreset = "office",
   deskAssignmentByDeskUid = EMPTY_STRING_RECORD,
@@ -2357,6 +2363,13 @@ export function RetroOffice3D({
     | "jukeboxHoldByAgentId"
   > | null;
   readOnly?: boolean;
+  theme?: OfficeTheme;
+  /** Leaves out the title, the status bar and the agent card, for pages with their own. */
+  hideHud?: boolean;
+  /** Extra 3D objects drawn inside the office. */
+  sceneExtras?: ReactNode;
+  /** Starting zoom when only the local office is shown. */
+  overviewZoom?: number;
   storageNamespace?: string;
   layoutPreset?: OfficeLayoutPreset;
   deskAssignmentByDeskUid?: Record<string, string>;
@@ -2634,7 +2647,7 @@ export function RetroOffice3D({
   const cameraTarget = remoteOfficeEnabled
     ? DISTRICT_CAMERA_TARGET
     : LOCAL_CAMERA_TARGET;
-  const cameraZoom = remoteOfficeEnabled ? DISTRICT_CAMERA_ZOOM : 56;
+  const cameraZoom = remoteOfficeEnabled ? DISTRICT_CAMERA_ZOOM : overviewZoom;
   const overviewPreset = useMemo(
     () => ({ pos: CAM_POS, target: cameraTarget, zoom: cameraZoom }),
     [CAM_POS, cameraTarget, cameraZoom]
@@ -5166,7 +5179,11 @@ export function RetroOffice3D({
   }, [officeCenterSignal, overviewPreset]);
 
   return (
-    <div className="relative w-full h-full bg-[#1a1008] font-mono text-white overflow-hidden">
+    <OfficeThemeContext value={theme}>
+    <div
+      className="relative w-full h-full font-mono text-white overflow-hidden"
+      style={{ backgroundColor: theme.background }}
+    >
       {/* 3D Canvas — fills everything. */}
       <div
         className="absolute inset-0"
@@ -5255,11 +5272,10 @@ export function RetroOffice3D({
             />
 
             {/* Keep office lighting static to avoid extra scene churn from ambience effects. */}
-            <ambientLight intensity={0.72} color="#d8d4c8" />
+            <ambientLight {...theme.ambient} />
             <directionalLight
               position={[8, 14, 6]}
-              intensity={1.1}
-              color="#f6f1e6"
+              {...theme.keyLight}
               castShadow
               shadow-mapSize={[1024, 1024]}
               shadow-bias={-0.0002}
@@ -5267,15 +5283,17 @@ export function RetroOffice3D({
             />
             <directionalLight
               position={[-5, 8, -4]}
-              intensity={0.4}
-              color="#7090ff"
+              {...theme.fillLight}
             />
 
             {/* Floor + walls — always visible, no async loading. */}
             <SceneFloorAndWalls showRemoteOffice={remoteOfficeEnabled} />
 
             {/* Wall pictures — procedural, no async loading. */}
-            <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} />
+            {theme.wallPictures ? (
+              <SceneWallPictures showRemoteOffice={remoteOfficeEnabled} />
+            ) : null}
+            {sceneExtras}
 
             {/* Environment lighting — async, wrapped in its own Suspense so floor stays visible. */}
             <Suspense fallback={null}>
@@ -5910,7 +5928,7 @@ export function RetroOffice3D({
       ) : null}
 
       {/* Title — top center overlay. */}
-      {!immersiveOverlayActive ? (
+      {!hideHud && !immersiveOverlayActive ? (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none select-none z-10">
           <div className="flex items-center gap-3">
             <div className="h-px w-12 bg-gradient-to-r from-transparent to-amber-500/40" />
@@ -6138,7 +6156,8 @@ export function RetroOffice3D({
       ) : null}
 
       {/* Idea 1: Agent tooltip — shown when hovering an agent in the 3D scene. */}
-      {!immersiveOverlayActive &&
+      {!hideHud &&
+        !immersiveOverlayActive &&
         hoveredAgent &&
         (() => {
           const isError =
@@ -7161,7 +7180,7 @@ export function RetroOffice3D({
         </div>
       ) : null}
 
-      {!immersiveOverlayActive ? (
+      {!hideHud && !immersiveOverlayActive ? (
         <>
           {/* Ideas 3 + 6 + 8: Mini status bar — bottom left. */}
           <div className="absolute bottom-3 left-3 flex flex-col items-start gap-1.5 z-10 pointer-events-none select-none">
@@ -7251,5 +7270,6 @@ export function RetroOffice3D({
         }
       `}</style>
     </div>
+    </OfficeThemeContext>
   );
 }

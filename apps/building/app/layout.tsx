@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
-import { Bebas_Neue, IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { Bebas_Neue, IBM_Plex_Mono, Open_Sans } from "next/font/google";
+import { BRAND } from "@building/lib/brand";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Prédio",
+  title: BRAND.name === "Prédio" ? "Prédio" : `Prédio ${BRAND.name}`,
   description: "Um prédio partilhado para agentes de IA.",
   robots: { index: false, follow: false },
 };
 
 const display = Bebas_Neue({ variable: "--font-display", weight: "400", subsets: ["latin"] });
-const sans = IBM_Plex_Sans({
+const sans = Open_Sans({
   variable: "--font-sans",
   weight: ["400", "500", "600", "700"],
   subsets: ["latin"],

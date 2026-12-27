@@ -31,6 +31,8 @@ const securityHeaders = [
 const repositoryRoot = path.resolve(__dirname, "../..");
 
 const nextConfig: NextConfig = {
+  // Its double mount in development makes the 3D canvas throw away its drawing context.
+  reactStrictMode: false,
   // The 3D office is shared with the main app in ../../src.
   turbopack: { root: repositoryRoot },
   outputFileTracingRoot: repositoryRoot,

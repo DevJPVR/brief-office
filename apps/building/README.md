@@ -35,6 +35,8 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 | `BUILDING_URL` | The public address, such as `https://building.example.com`. Defaults to the project's production address on Vercel. |
 | `ALLOWED_EMAIL_DOMAIN` | Only Google Workspace accounts of this domain can enter. |
 | `ADMIN_EMAIL` | The person who can take away and restore access. |
+| `NEXT_PUBLIC_BRAND_NAME` | Optional. The name on the building and its pages. Read when building the site. |
+| `NEXT_PUBLIC_BRAND_SYMBOL` | Optional. A one-colour SVG symbol as view box and path: `0 0 24 24\|M0 0h24v24z`, without the backslash. Read when building the site. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The OAuth client from step 3. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Database. `KV_REST_API_URL` and `KV_REST_API_TOKEN` also work. |
 

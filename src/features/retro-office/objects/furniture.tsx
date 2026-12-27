@@ -12,6 +12,7 @@ import {
   resolveItemTypeKey,
   toWorld,
 } from "@/features/retro-office/core/geometry";
+import { useOfficeTheme } from "@/features/retro-office/core/theme";
 import type { FurnitureItem } from "@/features/retro-office/core/types";
 import type { InteractiveFurnitureModelProps } from "@/features/retro-office/objects/types";
 
@@ -68,29 +69,6 @@ export const FURNITURE_Y_OFFSET: Record<string, number> = {
 /** Global offset for all kanban desk clutter (papers, monitor, mug, etc.). */
 export const KANBAN_CLUTTER_OFFSET = { x: -1, y: 1, z: -2 };
 
-export const FURNITURE_TINT: Record<string, string | null> = {
-  desk_cubicle: "#8b5e32",
-  executive_desk: "#6b3c1a",
-  chair: "#4a5568",
-  round_table: "#9a6332",
-  couch: "#3d5575",
-  couch_v: "#5a4870",
-  bookshelf: "#5c3520",
-  beanbag: null,
-  computer: "#363c58",
-  pingpong: "#2d6048",
-  table_rect: "#7a5028",
-  coffee_machine: "#2d2d38",
-  fridge: "#505a60",
-  water_cooler: "#3a5070",
-  whiteboard: "#f4f2ee",
-  kanban_board: "#8b5e32",
-  cabinet: "#3c4248",
-  plant: null,
-  lamp: "#c8a060",
-  printer: "#404858",
-};
-
 const SHADOW_CASTING_FURNITURE_TYPES = new Set([
   "desk_cubicle",
   "executive_desk",
@@ -118,15 +96,16 @@ const resolveFurnitureTemplate = (params: {
   itemColor: string | undefined;
   itemType: string;
   scene: THREE.Object3D;
+  tints: Record<string, string | null>;
 }) => {
-  const cacheKey = `${params.glbPath}:${params.itemType}:${params.itemColor ?? ""}`;
-  const cached = furnitureTemplateCache.get(cacheKey);
-  if (cached) return cached;
-
   const rawTint =
     params.itemType === "beanbag"
       ? (params.itemColor ?? null)
-      : FURNITURE_TINT[params.itemType];
+      : params.tints[params.itemType];
+  const cacheKey = `${params.glbPath}:${params.itemType}:${rawTint ?? ""}`;
+  const cached = furnitureTemplateCache.get(cacheKey);
+  if (cached) return cached;
+
   const tintColor = rawTint ? new THREE.Color(rawTint) : null;
   const template = params.scene.clone(true);
   const castShadow = SHADOW_CASTING_FURNITURE_TYPES.has(params.itemType);
@@ -200,6 +179,7 @@ export function InstancedFurnitureItems({
 }) {
   const glbPath = FURNITURE_GLB[itemType] ?? FURNITURE_GLB.table_rect;
   const { scene } = useGLTF(glbPath);
+  const { furniture: tints } = useOfficeTheme();
   const template = useMemo(
     () =>
       resolveFurnitureTemplate({
@@ -207,8 +187,9 @@ export function InstancedFurnitureItems({
         itemColor: undefined,
         itemType,
         scene,
+        tints,
       }),
-    [glbPath, itemType, scene],
+    [glbPath, itemType, scene, tints],
   );
   const meshRefs = useRef<Array<THREE.InstancedMesh | null>>([]);
   const meshDefs = useMemo<InstancedFurnitureMeshDef[]>(() => {
@@ -299,6 +280,7 @@ export function FurnitureModel({
   const itemType = resolveItemTypeKey(item);
   const glbPath = FURNITURE_GLB[itemType] ?? FURNITURE_GLB.table_rect;
   const { scene } = useGLTF(glbPath);
+  const { furniture: tints } = useOfficeTheme();
   const template = useMemo(
     () =>
       resolveFurnitureTemplate({
@@ -306,8 +288,9 @@ export function FurnitureModel({
         itemColor: item.color,
         itemType,
         scene,
+        tints,
       }),
-    [glbPath, item.color, itemType, scene],
+    [glbPath, item.color, itemType, scene, tints],
   );
   const cloned = useMemo(() => template.clone(true), [template]);
   const [wx, , wz] = toWorld(item.x, item.y);
@@ -725,6 +708,7 @@ export function PlacementGhost({
 }) {
   const glbPath = FURNITURE_GLB[itemType] ?? FURNITURE_GLB.table_rect;
   const { scene } = useGLTF(glbPath);
+  const { furniture: tints } = useOfficeTheme();
   const template = useMemo(
     () =>
       resolveFurnitureTemplate({
@@ -732,8 +716,9 @@ export function PlacementGhost({
         itemColor: undefined,
         itemType,
         scene,
+        tints,
       }),
-    [glbPath, itemType, scene],
+    [glbPath, itemType, scene, tints],
   );
   const cloned = useMemo(() => template.clone(true), [template]);
   const scale = FURNITURE_SCALE[itemType] ?? [1, 1, 1];

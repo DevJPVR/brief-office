@@ -46,7 +46,7 @@ export function HistoryPanel() {
           <Button
             key={range}
             aria-pressed={range === days}
-            className={range === days ? "border-amber-300 bg-amber-900/50" : ""}
+            className={range === days ? "border-[#93da43] bg-[#0d423a]" : ""}
             onClick={() => setDays(range)}
           >
             {range} dias
@@ -66,7 +66,7 @@ export function HistoryPanel() {
               <li key={agent.name} className="rounded-lg bg-black/40 p-3 text-sm">
                 <div className="flex justify-between gap-3">
                   <span className="min-w-0 truncate font-medium">{agent.name}</span>
-                  <span className="shrink-0 tabular-nums text-amber-100">{duration(agent.total)}</span>
+                  <span className="shrink-0 tabular-nums text-[#b4e979]">{duration(agent.total)}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-white/60">
                   {agent.periods.map((period) => (

@@ -10,6 +10,7 @@ import {
   WALL_THICKNESS,
 } from "@/features/retro-office/core/constants";
 import { getItemRotationRadians, toWorld } from "@/features/retro-office/core/geometry";
+import { useOfficeTheme } from "@/features/retro-office/core/theme";
 import type { FurnitureItem, RenderAgent } from "@/features/retro-office/core/types";
 import type {
   BasicFurnitureModelProps,
@@ -25,6 +26,7 @@ export function InstancedWallSegmentsModel({
 }: {
   items: FurnitureItem[];
 }) {
+  const theme = useOfficeTheme();
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const matrices = useMemo(() => {
     const tempQuaternion = new THREE.Quaternion();
@@ -60,7 +62,7 @@ export function InstancedWallSegmentsModel({
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, items.length]} receiveShadow>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#787878" roughness={0.92} />
+      <meshStandardMaterial color={theme.partition} roughness={0.92} />
     </instancedMesh>
   );
 }
@@ -75,6 +77,7 @@ export function RoundTableModel({
   onPointerOut,
   onClick,
 }: InteractiveFurnitureModelProps) {
+  const theme = useOfficeTheme();
   const [wx, , wz] = toWorld(item.x, item.y);
   const radius = (item.r ?? 60) * SCALE;
   const height = 0.5;
@@ -110,7 +113,7 @@ export function RoundTableModel({
         <mesh position={[0, height, 0]} receiveShadow castShadow>
           <cylinderGeometry args={[radius, radius, topThickness, 64]} />
           <meshStandardMaterial
-            color="#9a6332"
+            color={theme.tableTop}
             roughness={0.6}
             metalness={0.1}
             emissive={highlightColor}
@@ -119,11 +122,11 @@ export function RoundTableModel({
         </mesh>
         <mesh position={[0, height / 2, 0]} castShadow>
           <cylinderGeometry args={[0.06, 0.06, height, 16]} />
-          <meshStandardMaterial color="#5c3520" roughness={0.8} />
+          <meshStandardMaterial color={theme.tableBase} roughness={0.8} />
         </mesh>
         <mesh position={[0, 0.02, 0]}>
           <cylinderGeometry args={[radius * 0.4, radius * 0.45, 0.04, 32]} />
-          <meshStandardMaterial color="#5c3520" roughness={0.8} />
+          <meshStandardMaterial color={theme.tableBase} roughness={0.8} />
         </mesh>
       </group>
     </group>

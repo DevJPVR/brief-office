@@ -19,6 +19,7 @@ import {
   REMOTE_OFFICE_ZONE,
 } from "@/features/retro-office/core/district";
 import { toWorld } from "@/features/retro-office/core/geometry";
+import { useOfficeTheme } from "@/features/retro-office/core/theme";
 
 function FramedPicture({
   position,
@@ -172,6 +173,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
 }: {
   showRemoteOffice?: boolean;
 }) {
+  const theme = useOfficeTheme();
   const districtWidth = CANVAS_W * SCALE;
   const districtHeight = CANVAS_H * SCALE;
   const localOfficeWidth = LOCAL_OFFICE_CANVAS_WIDTH * SCALE;
@@ -224,7 +226,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
         receiveShadow
       >
         <planeGeometry args={[groundWidth, groundHeight, 24, 14]} />
-        <meshStandardMaterial color="#263238" roughness={0.98} metalness={0.02} />
+        <meshStandardMaterial color={theme.ground} roughness={0.98} metalness={0.02} />
       </mesh>
 
       <mesh
@@ -233,7 +235,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
         receiveShadow
       >
         <planeGeometry args={[groundWidth * 0.95, groundHeight * 0.9]} />
-        <meshStandardMaterial color="#1b232a" roughness={0.96} metalness={0.04} />
+        <meshStandardMaterial color={theme.groundInner} roughness={0.96} metalness={0.04} />
       </mesh>
 
       <mesh
@@ -242,7 +244,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
         receiveShadow
       >
         <planeGeometry args={[localOfficeWidth, localOfficeHeight, 22, 14]} />
-        <meshLambertMaterial color="#c8a97e" />
+        <meshLambertMaterial color={theme.floor} />
       </mesh>
 
       {showRemoteOffice ? (
@@ -253,7 +255,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
             receiveShadow
           >
             <planeGeometry args={[localOfficeWidth, localOfficeHeight, 22, 14]} />
-            <meshLambertMaterial color="#c8a97e" />
+            <meshLambertMaterial color={theme.floor} />
           </mesh>
 
           <mesh
@@ -517,7 +519,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
               rotation={[-Math.PI / 2, 0, 0]}
             >
               <planeGeometry args={[localOfficeWidth, 0.008]} />
-              <meshBasicMaterial color="#a07850" transparent opacity={0.25} />
+              <meshBasicMaterial color={theme.floorLine} transparent opacity={0.25} />
             </mesh>
             {showRemoteOffice ? (
               <mesh
@@ -525,7 +527,7 @@ export const FloorAndWalls = memo(function FloorAndWalls({
                 rotation={[-Math.PI / 2, 0, 0]}
               >
                 <planeGeometry args={[localOfficeWidth, 0.008]} />
-                <meshBasicMaterial color="#a07850" transparent opacity={0.25} />
+                <meshBasicMaterial color={theme.floorLine} transparent opacity={0.25} />
               </mesh>
             ) : null}
           </group>
@@ -533,8 +535,8 @@ export const FloorAndWalls = memo(function FloorAndWalls({
       })}
 
       {(() => {
-        const wallColor = "#8d6e63";
-        const wallEmissive = "#4e342e";
+        const wallColor = theme.wall;
+        const wallEmissive = theme.wallEmissive;
 
         return (
           <>
@@ -636,42 +638,42 @@ export const FloorAndWalls = memo(function FloorAndWalls({
 
       <mesh position={[localOfficeCenterX, 0.03, localNorthWallZ + 0.04]}>
         <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-        <meshLambertMaterial color="#0c0c10" />
+        <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localOfficeCenterX, 0.03, localNorthWallZ + 0.04 + remoteOfficeOffsetZ]}>
           <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-          <meshLambertMaterial color="#0c0c10" />
+          <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
         </mesh>
       ) : null}
       <mesh position={[localOfficeCenterX, 0.03, localSouthWallZ - 0.04]}>
         <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-        <meshLambertMaterial color="#0c0c10" />
+        <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localOfficeCenterX, 0.03, localSouthWallZ - 0.04 + remoteOfficeOffsetZ]}>
           <boxGeometry args={[localOfficeWidth, 0.06, 0.04]} />
-          <meshLambertMaterial color="#0c0c10" />
+          <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
         </mesh>
       ) : null}
       <mesh position={[localWestWallX + 0.04, 0.03, localOfficeCenterZ]}>
         <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-        <meshLambertMaterial color="#0c0c10" />
+        <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localWestWallX + 0.04, 0.03, localOfficeCenterZ + remoteOfficeOffsetZ]}>
           <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-          <meshLambertMaterial color="#0c0c10" />
+          <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
         </mesh>
       ) : null}
       <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ]}>
         <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-        <meshLambertMaterial color="#0c0c10" />
+        <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
       </mesh>
       {showRemoteOffice ? (
         <mesh position={[localEastWallX - 0.04, 0.03, localOfficeCenterZ + remoteOfficeOffsetZ]}>
           <boxGeometry args={[0.04, 0.06, localOfficeHeight]} />
-          <meshLambertMaterial color="#0c0c10" />
+          <meshLambertMaterial color={theme.baseboard} emissive={theme.baseboardGlow} />
         </mesh>
       ) : null}
     </group>

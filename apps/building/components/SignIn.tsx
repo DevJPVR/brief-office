@@ -19,7 +19,7 @@ export function SignIn({ problem }: { problem: string | null }) {
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a
         href="/api/login"
-        className="rounded-lg bg-white px-3 py-2.5 text-center text-sm font-semibold text-neutral-900 transition-colors hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+        className="rounded-lg bg-white px-3 py-2.5 text-center text-sm font-semibold text-neutral-900 transition-colors hover:bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93da43]"
       >
         Entrar com Google
       </a>

@@ -3,14 +3,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, callApi, messageOf } from "@building/lib/client";
 import type { BuildingView, Floor } from "@building/lib/service";
+import { ATRIUM, atriumStatus, buildLevels, floorStatus } from "@building/lib/floors";
+import dynamic from "next/dynamic";
 import { twMerge as cn } from "tailwind-merge";
 import { HistoryPanel } from "./HistoryPanel";
 import { OfficeScene } from "./OfficeScene";
 import { SignIn } from "./SignIn";
-import { Button, CopyBox, EntrancePage, ErrorText, PrivacyNote } from "./ui";
+import { Brand, Button, CopyBox, EntrancePage, ErrorText, PRIMARY, PrivacyNote } from "./ui";
+
+const Tower = dynamic(() => import("./Tower").then((module) => module.Tower), { ssr: false });
 
 const REFRESH_MS = 10_000;
-const ATRIUM = "atrio";
+/** The whole building, seen from outside. */
+const OVERVIEW = "predio";
 // More characters than this make the shared scene slow and unreadable.
 const MAX_ATRIUM_AGENTS = 40;
 
@@ -21,14 +26,6 @@ type Panel =
   | { kind: "remove"; floor: Floor };
 
 const DANGER = "border-red-400/30 bg-red-950/30 text-red-100 hover:border-red-300/60";
-
-const floorStatus = ({ online, agents }: Floor) => {
-  if (!online) return "desligado";
-  if (agents.length === 0) return "sem agentes";
-  const working = agents.filter((agent) => agent.status === "working").length;
-  const total = `${agents.length} ${agents.length === 1 ? "agente" : "agentes"}`;
-  return working > 0 ? `${total} · ${working} a trabalhar` : `${total} · ${agents.length === 1 ? "parado" : "parados"}`;
-};
 
 function FloorButton({ label, status, active, onClick }: {
   label: string;
@@ -42,8 +39,8 @@ function FloorButton({ label, status, active, onClick }: {
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "w-full rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-amber-300",
-        active ? "border-cyan-400/45 bg-cyan-950/40" : "border-white/10 bg-black/45 hover:border-white/25",
+        "w-full rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-[#93da43]",
+        active ? "border-[#93da43] bg-[#0d423a]" : "border-white/10 bg-white/5 hover:border-white/30",
       )}
     >
       <span className="block truncate text-sm font-semibold text-white">{label}</span>
@@ -84,7 +81,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
   const [view, setView] = useState<BuildingView | null>(null);
   const [access, setAccess] = useState<"loading" | "in" | "out">("loading");
   const [offline, setOffline] = useState(false);
-  const [selected, setSelected] = useState(ATRIUM);
+  const [selected, setSelected] = useState(OVERVIEW);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,6 +119,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       .sort((a, b) => Number(b.status === "working") - Number(a.status === "working"))
       .slice(0, MAX_ATRIUM_AGENTS);
   }, [floor, view]);
+  const levels = useMemo(() => (view ? buildLevels(view) : []), [view]);
 
   if (access === "out") return <SignIn problem={problem} />;
   if (!view) {
@@ -156,7 +154,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
   const remove = (target: Floor) =>
     act(async () => {
       await callApi(`/api/members/${target.id}`, "DELETE");
-      setSelected(ATRIUM);
+      setSelected(OVERVIEW);
       openPanel(null);
       await refresh();
     });
@@ -173,18 +171,25 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
 
   const { me, floors, blocked } = view;
   const mine = floor?.id === me.id;
-  const allAgents = floors.reduce((total, entry) => total + entry.agents.length, 0);
+  // Also covers a floor whose owner has just left.
+  const place = floor ? floor.id : selected === ATRIUM ? ATRIUM : OVERVIEW;
 
   return (
-    <div className="relative flex h-full w-full flex-col-reverse bg-[#1a1008] md:flex-row">
-      <aside className="flex max-h-[40%] shrink-0 flex-col gap-3 overflow-y-auto border-amber-400/20 bg-black/70 p-3 max-md:border-t md:max-h-none md:w-64 md:border-r">
-        <h1 className="font-mono text-xs uppercase tracking-[0.18em] text-amber-200/80">Prédio</h1>
-        {offline ? <p role="status" className="text-xs text-amber-200">Sem ligação. A mostrar o último estado.</p> : null}
+    <div className="relative flex h-full w-full flex-col-reverse bg-[#06110f] md:flex-row">
+      <aside className="flex max-h-[40%] shrink-0 flex-col gap-3 overflow-y-auto border-white/10 bg-[#0a1d1a] p-3 text-white max-md:border-t md:max-h-none md:w-64 md:border-r">
+        <h1><Brand className="px-1 py-1" /></h1>
+        {offline ? <p role="status" className="text-xs text-[#ffc266]">Sem ligação. A mostrar o último estado.</p> : null}
         <nav aria-label="Andares" className="flex flex-col gap-2">
           <FloorButton
+            label="Prédio inteiro"
+            status="todos os andares à vista"
+            active={place === OVERVIEW}
+            onClick={() => setSelected(OVERVIEW)}
+          />
+          <FloorButton
             label="Átrio"
-            status={`${allAgents} ${allAgents === 1 ? "agente" : "agentes"} de todos os andares`}
-            active={!floor}
+            status={atriumStatus(floors)}
+            active={place === ATRIUM}
             onClick={() => setSelected(ATRIUM)}
           />
           {floors.map((entry) => (
@@ -197,7 +202,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
             />
           ))}
         </nav>
-        <Button disabled={busy} onClick={() => void connect()}>Ligar os meus agentes</Button>
+        <Button disabled={busy} className={PRIMARY} onClick={() => void connect()}>Ligar os meus agentes</Button>
         <Button onClick={() => openPanel({ kind: "history" })}>O meu histórico</Button>
         {floor && (mine || me.isAdmin) ? (
           <Button disabled={busy} className={DANGER} onClick={() => openPanel({ kind: "remove", floor })}>
@@ -214,7 +219,20 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       </aside>
 
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-        <OfficeScene floorId={floor?.id ?? ATRIUM} title={floor?.name ?? "Átrio"} agents={agents} />
+        {place === OVERVIEW ? (
+          <Tower levels={levels} onEnter={setSelected} />
+        ) : (
+          <>
+            <OfficeScene floorId={place} title={floor?.name ?? "Átrio"} agents={agents} />
+            <div className="absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3">
+              <Button className="shrink-0 bg-[#0a1d1a]" onClick={() => setSelected(OVERVIEW)}>Ver o prédio</Button>
+              <p className="min-w-0 truncate rounded-lg bg-[#0a1d1a]/90 px-3 py-2 text-sm font-semibold text-white">
+                {floor?.name ?? "Átrio"}
+                <span className="ml-2 font-normal text-white/70">{floor ? floorStatus(floor) : atriumStatus(floors)}</span>
+              </p>
+            </div>
+          </>
+        )}
       </div>
 
       {panel ? (
@@ -224,7 +242,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
             aria-modal="true"
             aria-labelledby="panel-title"
             onKeyDown={(event) => event.key === "Escape" && openPanel(null)}
-            className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl border border-amber-400/20 bg-[#140c06] p-6 text-white shadow-2xl"
+            className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a1d1a] p-6 text-white shadow-2xl"
           >
             <h2 id="panel-title" className="text-lg font-semibold">
               {titleOf(panel, me.id)}
