@@ -49,6 +49,7 @@ function createReportBuilder() {
         id: ids.get(session.id),
         name: number === 1 ? name : `${name} ${number}`,
         status: session.runId ? "working" : "idle",
+        ...(session.waiting ? { waiting: true } : {}),
         ...todayOf(session),
       });
     }
@@ -206,7 +207,7 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
       const report = currentReport();
       const body = JSON.stringify(report);
       // Numbers change all the time while an agent works, so they wait for the next sign of life.
-      const state = JSON.stringify(report.agents.map(({ id, name, status }) => [id, name, status]));
+      const state = JSON.stringify(report.agents.map(({ id, name, status, waiting }) => [id, name, status, waiting]));
       const time = now();
       const due = state === lastState ? HEARTBEAT_MS : MIN_SEND_INTERVAL_MS;
       if (time < retryAt || time - lastSentAt < due) return;

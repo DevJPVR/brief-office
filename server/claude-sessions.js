@@ -162,6 +162,8 @@ function createClaudeSessions({
       const role = "Claude Code";
       if (isNew || session.name !== name || session.role !== role) listChanged = true;
       Object.assign(session, { name, role, workspace: entry.cwd, updatedAt: entry.updatedAt ?? null });
+      // Stopped until its user answers, for example to allow a command.
+      session.waiting = entry.status === "waiting";
 
       let hasNewMessages = false;
       try {

@@ -42,7 +42,11 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 
 ## What is shared
 
-The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. If the user allows it on the settings page, it also sends how much each session did today, in numbers only: tokens, requests, files changed, commands and minutes. The agents mention them in their conversations on the rooftop (`lib/talk.ts`), which are written in advance and use no AI model. The building keeps when each agent worked for 90 days and shows that history only to its own user.
+The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. If the user allows it on the settings page, it also sends how much each session did today, in numbers only: tokens, requests, files changed, commands and minutes. The agents mention them in their conversations on the rooftop (`lib/talk.ts`), which are written in advance and use no AI model. When an agent stops to wait for its user, the connector says so and the building tells only that user. The building keeps when each agent worked for 90 days and shows that history only to its own user.
+
+People can also tell each other things, always by their own hand (`lib/team.ts`): how they are now (fades after 12 hours), a request for help (7 days), their part of the week (8 weeks) and tips (until deleted). The weekly summary suggests project names from the person's own history, and shares only what they write. Everything goes when the account is deleted. The whiteboard, the team board and the bookshelf on each floor open these too.
+
+Notices are shown by the browser while a tab with the building is open. Nothing is sent to a push service.
 
 People can rename or remove their own agents in the building ("Gerir os meus agentes"). The choice is kept there, by the project name the connector sends (`lib/choices.ts`), so it applies at once and to every computer of that person.
 

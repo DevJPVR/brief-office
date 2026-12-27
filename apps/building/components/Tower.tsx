@@ -113,6 +113,10 @@ function Label({ level, hovered, y }: { level: Level; hovered: boolean; y: numbe
             {level.status ? (
               <span className="hidden truncate text-[11px] text-white/65 lg:block">{level.status}</span>
             ) : null}
+            {level.needsHelp ? <span className="block text-[11px] font-semibold text-[#ffc266]">Precisa de ajuda</span> : null}
+            {level.presence ? (
+              <span className="block truncate text-[11px] text-[#b4e979]">{level.presence}</span>
+            ) : null}
           </span>
         </span>
       </div>

@@ -254,3 +254,19 @@ describe("building history", () => {
     }
   });
 });
+
+describe("agents waiting for an answer", () => {
+  it("are_only_shown_as_waiting_to_their_own_user", async () => {
+    const rita = await loginAs("Rita");
+    await building.report(await connect(rita), { agents: [agent("a1b2c3d4", { status: "idle", waiting: true })] });
+    expect((await floor(rita, "Rita"))?.agents[0]).toMatchObject({ status: "idle", waiting: true });
+    expect((await floor(admin, "Rita"))?.agents[0]).not.toHaveProperty("waiting");
+  });
+
+  it("cannot_be_working_at_the_same_time", async () => {
+    const device = await connect(admin);
+    for (const extra of [{ waiting: true }, { status: "idle", waiting: "yes" }]) {
+      await expect(building.report(device, { agents: [agent("a1b2c3d4", extra)] })).rejects.toMatchObject({ status: 400 });
+    }
+  });
+});

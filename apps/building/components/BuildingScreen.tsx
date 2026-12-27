@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, callApi, messageOf } from "@building/lib/client";
 import type { BuildingView, Floor } from "@building/lib/service";
+import { noticesBetween } from "@building/lib/notices";
 import { buildLevels, floorStatus, ROOFTOP, rooftopStatus } from "@building/lib/floors";
 import dynamic from "next/dynamic";
 import { twMerge as cn } from "tailwind-merge";
@@ -10,7 +11,13 @@ import { AgentsPanel, type AgentChange } from "./AgentsPanel";
 import { ConnectHelp } from "./ConnectHelp";
 import { HistoryPanel } from "./HistoryPanel";
 import { OfficeScene } from "./OfficeScene";
+import { PresencePanel } from "./PresencePanel";
+import { presenceLine, type Presence } from "@building/lib/presence";
+import { HelpPanel } from "./HelpPanel";
+import { WeekPanel } from "./WeekPanel";
+import { TipsPanel } from "./TipsPanel";
 import { SignIn } from "./SignIn";
+import { NoticesButton, showNotice, useNoticesOn } from "./Notices";
 import { Brand, Button, EntrancePage, ErrorText, PRIMARY } from "./ui";
 
 const Rooftop = dynamic(() => import("./Rooftop").then((module) => module.Rooftop), { ssr: false });
@@ -23,15 +30,21 @@ const OVERVIEW = "predio";
 type Panel =
   | { kind: "connect"; code: string }
   | { kind: "history" }
+  | { kind: "presence" }
+  | { kind: "help" }
+  | { kind: "week" }
+  | { kind: "tips" }
   | { kind: "agents" }
   | { kind: "blocked" }
   | { kind: "remove"; floor: Floor };
 
 const DANGER = "border-red-400/30 bg-red-950/30 text-red-100 hover:border-red-300/60";
 
-function FloorButton({ label, status, active, onClick }: {
+function FloorButton({ label, status, note, needsHelp = false, active, onClick }: {
   label: string;
   status: string;
+  note?: string;
+  needsHelp?: boolean;
   active: boolean;
   onClick: () => void;
 }) {
@@ -47,12 +60,22 @@ function FloorButton({ label, status, active, onClick }: {
     >
       <span className="block truncate text-sm font-semibold text-white">{label}</span>
       <span className="block text-xs text-white/60">{status}</span>
+      {needsHelp ? <span className="block text-xs font-semibold text-[#ffc266]">Precisa de ajuda</span> : null}
+      {note ? <span className="block text-xs break-words text-[#b4e979]">{note}</span> : null}
     </button>
   );
 }
 
+const SideTitle = ({ children }: { children: string }) => (
+  <h2 className="mt-2 px-1 text-xs font-semibold text-white/60">{children}</h2>
+);
+
 const titleOf = (panel: Panel, myId: string) => {
   if (panel.kind === "connect") return "Ligar os meus agentes";
+  if (panel.kind === "presence") return "O meu estado";
+  if (panel.kind === "tips") return "Truques da equipa";
+  if (panel.kind === "week") return "A semana da equipa";
+  if (panel.kind === "help") return "Pedidos de ajuda";
   if (panel.kind === "history") return "O meu histórico";
   if (panel.kind === "agents") return "Gerir os meus agentes";
   if (panel.kind === "blocked") return "Acessos retirados";
@@ -68,9 +91,25 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const noticesOn = useNoticesOn();
+  /** Panels that also open from an object on a floor. */
+  const openPlace = useCallback((kind: string) => {
+    if (kind !== "help" && kind !== "week" && kind !== "tips") return;
+    setError("");
+    setPanel({ kind });
+  }, []);
+  const lastView = useRef<BuildingView | null>(null);
+
   const refresh = useCallback(async () => {
     try {
       const next = await callApi<BuildingView>("/api/building", "GET");
+      const previous = lastView.current;
+      lastView.current = next;
+      if (noticesOn && previous) {
+        for (const notice of noticesBetween(previous, next)) {
+          showNotice(notice, () => (notice.panel ? openPlace(notice.panel) : setSelected(next.me.id)));
+        }
+      }
       // Keeps the same object when nothing changed, so the 3D scene is left alone.
       setView((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
       setAccess("in");
@@ -79,11 +118,12 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       if (failure instanceof ApiError && failure.status === 401) setAccess("out");
       else setOffline(true);
     }
-  }, []);
+  }, [noticesOn, openPlace]);
 
   useEffect(() => {
     const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") void refresh();
+      // Notices are for when this page is not the one being looked at.
+      if (noticesOn || document.visibilityState === "visible") void refresh();
     };
     refreshIfVisible();
     const timer = window.setInterval(refreshIfVisible, REFRESH_MS);
@@ -92,7 +132,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [refresh]);
+  }, [noticesOn, refresh]);
 
   const floor = view?.floors.find((entry) => entry.id === selected) ?? null;
   const levels = useMemo(() => (view ? buildLevels(view) : []), [view]);
@@ -144,6 +184,25 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       await callApi("/api/agents", "POST", change);
       await refresh();
     });
+  const changePresence = (change: Presence | { mode: null }) =>
+    act(async () => {
+      await callApi("/api/presence", "POST", change);
+      await refresh();
+      openPanel(null);
+    });
+  const askForHelp = (text: string | null) =>
+    act(async () => {
+      await callApi("/api/help", "POST", { text });
+      await refresh();
+    });
+  const offerHelp = (ownerId: string, at: number, helping: boolean) =>
+    act(async () => {
+      try {
+        await callApi(`/api/help/${ownerId}`, "POST", { at, helping });
+      } finally {
+        await refresh();
+      }
+    });
   const logout = () =>
     act(async () => {
       await callApi("/api/logout", "POST");
@@ -152,6 +211,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
 
   const { me, floors, blocked } = view;
   const mine = floor?.id === me.id;
+  const helpNeeded = floors.filter(({ id, help }) => help && id !== me.id).length;
   // Also covers a floor whose owner has just left.
   const place = floor ? floor.id : selected === ROOFTOP ? ROOFTOP : OVERVIEW;
 
@@ -178,15 +238,24 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
               key={entry.id}
               label={entry.id === me.id ? `${entry.name} (tu)` : entry.name}
               status={floorStatus(entry)}
+              needsHelp={entry.help !== undefined}
+              note={entry.presence && presenceLine(entry.presence)}
               active={entry.id === floor?.id}
               onClick={() => setSelected(entry.id)}
             />
           ))}
         </nav>
+        <SideTitle>Equipa</SideTitle>
+        <Button onClick={() => openPanel({ kind: "presence" })}>O meu estado</Button>
+        <Button onClick={() => openPanel({ kind: "help" })}>Pedidos de ajuda{helpNeeded > 0 ? ` (${helpNeeded})` : ""}</Button>
+        <Button onClick={() => openPanel({ kind: "week" })}>A semana da equipa</Button>
+        <Button onClick={() => openPanel({ kind: "tips" })}>Truques da equipa</Button>
+        <SideTitle>Os meus agentes</SideTitle>
         <Button disabled={busy} className={PRIMARY} onClick={() => void connect()}>Ligar os meus agentes</Button>
         {view.myAgents.length > 0 ? (
           <Button onClick={() => openPanel({ kind: "agents" })}>Gerir os meus agentes</Button>
         ) : null}
+        <NoticesButton />
         <Button onClick={() => openPanel({ kind: "history" })}>O meu histórico</Button>
         {floor && (mine || me.isAdmin) ? (
           <Button disabled={busy} className={DANGER} onClick={() => openPanel({ kind: "remove", floor })}>
@@ -207,12 +276,13 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
           <Tower levels={levels} onEnter={setSelected} />
         ) : (
           <>
-            {floor ? <OfficeScene floorId={floor.id} title={floor.name} agents={floor.agents} /> : <Rooftop floors={floors} />}
+            {floor ? <OfficeScene floorId={floor.id} title={floor.name} agents={floor.agents} presence={floor.presence} onOpen={openPlace} /> : <Rooftop floors={floors} />}
             <div className="absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3">
               <Button className="shrink-0 bg-[#0a1d1a]" onClick={() => setSelected(OVERVIEW)}>Ver o prédio</Button>
               <p className="min-w-0 truncate rounded-lg bg-[#0a1d1a]/90 px-3 py-2 text-sm font-semibold text-white">
                 {floor?.name ?? "Cobertura"}
                 <span className="ml-2 font-normal text-white/70">{floor ? floorStatus(floor) : rooftopStatus(floors)}</span>
+                {floor?.presence ? <span className="block truncate font-normal text-[#b4e979]">{presenceLine(floor.presence)}</span> : null}
               </p>
             </div>
           </>
@@ -233,6 +303,24 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
             </h2>
             {panel.kind === "connect" ? <ConnectHelp code={panel.code} /> : null}
             {panel.kind === "history" ? <HistoryPanel /> : null}
+            {panel.kind === "tips" ? <TipsPanel me={me} /> : null}
+            {panel.kind === "week" ? <WeekPanel meId={me.id} /> : null}
+            {panel.kind === "help" ? (
+              <HelpPanel
+                floors={floors}
+                meId={me.id}
+                busy={busy}
+                onAsk={(text) => void askForHelp(text)}
+                onOffer={(ownerId, at, helping) => void offerHelp(ownerId, at, helping)}
+              />
+            ) : null}
+            {panel.kind === "presence" ? (
+              <PresencePanel
+                presence={floors.find(({ id }) => id === me.id)?.presence ?? null}
+                busy={busy}
+                onChange={(change) => void changePresence(change)}
+              />
+            ) : null}
             {panel.kind === "agents" ? (
               <AgentsPanel agents={view.myAgents} busy={busy} onChange={(change) => void changeAgent(change)} />
             ) : null}
@@ -253,8 +341,8 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
               <>
                 <p className="text-sm text-white/75">
                   {panel.floor.id === me.id
-                    ? "O teu andar, o histórico e as ligações aos teus PCs são apagados e não se podem recuperar. Podes voltar a entrar quando quiseres, com tudo vazio."
-                    : "O andar, o histórico e as ligações desta pessoa são apagados e não se podem recuperar. Ela não consegue voltar a entrar até lhe dares acesso."}
+                    ? "O teu andar, o histórico, os truques que escreveste e as ligações aos teus PCs são apagados e não se podem recuperar. Podes voltar a entrar quando quiseres, com tudo vazio."
+                    : "O andar, o histórico, os truques e as ligações desta pessoa são apagados e não se podem recuperar. Ela não consegue voltar a entrar até lhe dares acesso."}
                 </p>
                 <Button disabled={busy} className={DANGER} onClick={() => void remove(panel.floor)}>
                   {panel.floor.id === me.id ? "Apagar tudo" : "Retirar acesso"}

@@ -1,11 +1,31 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { listMyAgents, shownName, type Choice, type Choices, type MyAgent } from "./choices";
+import type { Presence } from "./presence";
+import { BuildingError, entries, hasOnlyKeys, parse, stripName, type Fields } from "./records";
 import type { Store } from "./store";
+import { createTeam, type Help } from "./team";
+
+export { BuildingError };
 
 /** What an agent did today, in numbers. Only there when its user chose to share it. */
 export type Today = Record<(typeof TODAY_KEYS)[number], number>;
-export type FloorAgent = { id: string; name: string; status: "working" | "idle"; today?: Today };
-export type Floor = { id: string; name: string; online: boolean; agents: FloorAgent[] };
+export type FloorAgent = {
+  id: string;
+  name: string;
+  status: "working" | "idle";
+  /** Stopped until its user answers. Only its user is told. */
+  waiting?: true;
+  today?: Today;
+};
+export type Floor = {
+  id: string;
+  name: string;
+  online: boolean;
+  agents: FloorAgent[];
+  /** What the person says about themselves. */
+  presence?: Presence;
+  help?: Help;
+};
 export type BuildingView = {
   me: { id: string; isAdmin: boolean };
   floors: Floor[];
@@ -18,15 +38,6 @@ export type BuildingView = {
 export type Period = { name: string; since: number; until: number; ongoing: boolean };
 /** Who the identity provider says is signing in. */
 export type Identity = { email: string; name: string; subject: string };
-
-export class BuildingError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
@@ -54,22 +65,12 @@ type SessionRecord = { memberId: string; expiresAt: number };
 type Device = { hash: string; pairedAt: number };
 type ReportedAgent = FloorAgent & { since?: number };
 type Report = { at: number; agents: ReportedAgent[] };
-type Fields = Record<string, string>;
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const secret = () => randomBytes(16).toString("base64url");
-const parse = <T>(text: string | undefined | null): T | null => (text ? (JSON.parse(text) as T) : null);
-const stripName = (text: string) => text.replace(/\p{C}/gu, "").trim();
 
 const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10);
 const historyKey = (memberId: string, day: string) => `history:${memberId}:${day}`;
-
-const hasOnlyKeys = (value: unknown, keys: string[]): value is Record<string, unknown> =>
-  typeof value === "object" &&
-  value !== null &&
-  !Array.isArray(value) &&
-  Object.keys(value).length === keys.length &&
-  keys.every((key) => key in value);
 
 const parseToday = (value: unknown): Today | null => {
   if (!hasOnlyKeys(value, [...TODAY_KEYS])) return null;
@@ -84,7 +85,9 @@ const parseAgents = (body: unknown): FloorAgent[] => {
   const ids = new Set<string>();
   return body.agents.map((agent: unknown) => {
     const hasToday = typeof agent === "object" && agent !== null && "today" in agent;
-    if (!hasOnlyKeys(agent, ["id", "name", "status", ...(hasToday ? ["today"] : [])])) throw invalid();
+    const isWaiting = typeof agent === "object" && agent !== null && "waiting" in agent;
+    const optional = [...(hasToday ? ["today"] : []), ...(isWaiting ? ["waiting"] : [])];
+    if (!hasOnlyKeys(agent, ["id", "name", "status", ...optional])) throw invalid();
     const today = hasToday ? parseToday(agent.today) : undefined;
     if (today === null) throw invalid();
     const { id, status } = agent;
@@ -92,16 +95,11 @@ const parseAgents = (body: unknown): FloorAgent[] => {
     if (!name || name.length > MAX_NAME) throw invalid();
     if (typeof id !== "string" || !/^[a-z0-9]{8,32}$/.test(id) || ids.has(id)) throw invalid();
     if (status !== "working" && status !== "idle") throw invalid();
+    if (isWaiting && (agent.waiting !== true || status !== "idle")) throw invalid();
     ids.add(id);
-    return { id, name, status, ...(today ? { today } : {}) };
+    return { id, name, status, ...(isWaiting ? { waiting: true as const } : {}), ...(today ? { today } : {}) };
   });
 };
-
-/** Entries whose field starts with `prefix`, with the rest of the field as id. */
-const entries = <T>(fields: Fields, prefix: string) =>
-  Object.entries(fields)
-    .filter(([field]) => field.startsWith(prefix))
-    .map(([field, value]) => ({ field, id: field.slice(prefix.length), value: JSON.parse(value) as T }));
 
 export function createBuilding({
   store,
@@ -121,6 +119,25 @@ export function createBuilding({
     if (!record || !member) throw new BuildingError(401, "Precisas de entrar com a tua conta.");
     return { memberId: record.memberId, admin: isAdmin(member), fields };
   };
+
+  /** Someone's own periods, newest first. */
+  const periodsOf = async (memberId: string, fields: Fields, days: number): Promise<Period[]> => {
+    const from = now() - days * DAY_MS;
+    const saved = await Promise.all(lastDays(days).map((day) => store.hgetall(historyKey(memberId, day))));
+    const closed = saved.flatMap((day) =>
+      Object.values(day).map((text): Period => ({ ...JSON.parse(text), ongoing: false })),
+    );
+    const open = entries<Report>(fields, `report:${memberId}:`)
+      .flatMap(({ value }) => openPeriods(value))
+      .map(({ name, since, until, ongoing }): Period => ({ name, since, until, ongoing }));
+    const choices = choicesOf(fields, memberId);
+    return [...open, ...closed]
+      .filter(({ since }) => since >= from)
+      .map((period) => ({ ...period, name: shownName(period.name, choices) ?? period.name }))
+      .sort((a, b) => b.since - a.since);
+  };
+
+  const team = createTeam({ store, hash: HASH, now, authenticate, periodsOf });
 
   const requireAdmin = async (session: string) => {
     const auth = await authenticate(session);
@@ -178,10 +195,13 @@ export function createBuilding({
     );
     // Access ends first, so nothing new can be written while history is deleted.
     await store.hdel(HASH, [`member:${memberId}`, `agents:${memberId}`, ...own, ...sessions.map(({ field }) => field)]);
+    await team.erase(memberId, fields);
     await store.del(lastDays(HISTORY_DAYS).map((day) => historyKey(memberId, day)));
   };
 
   return {
+    ...team.actions,
+
     /** Signs in someone the identity provider has already verified. */
     async login(identity: Identity): Promise<string> {
       const email = identity.email.trim().toLowerCase();
@@ -232,10 +252,20 @@ export function createBuilding({
               const name = shownName(agent.name, choices);
               if (name === null) return [];
               const { status, today } = agent;
-              return [{ id: `${deviceId}-${agent.id}`, name, status, ...(today ? { today } : {}) }];
+              const waiting = agent.waiting && id === memberId ? { waiting: true as const } : {};
+              return [{ id: `${deviceId}-${agent.id}`, name, status, ...waiting, ...(today ? { today } : {}) }];
             }),
           );
-          return { id, name: value.name, online: live.length > 0, agents };
+          const presence = team.presenceOf(fields, id);
+          const help = team.helpOf(fields, id);
+          return {
+            id,
+            name: value.name,
+            online: live.length > 0,
+            agents,
+            ...(presence ? { presence } : {}),
+            ...(help ? { help } : {}),
+          };
         });
       const blocked = admin
         ? entries<{ name: string }>(fields, "blocked:").map(({ id, value }) => ({ id, name: value.name }))
@@ -276,19 +306,7 @@ export function createBuilding({
       if (!Number.isInteger(days) || days < 1 || days > HISTORY_DAYS) {
         throw new BuildingError(400, "Intervalo inválido.");
       }
-      const from = now() - days * DAY_MS;
-      const saved = await Promise.all(lastDays(days).map((day) => store.hgetall(historyKey(memberId, day))));
-      const closed = saved.flatMap((day) =>
-        Object.values(day).map((text): Period => ({ ...JSON.parse(text), ongoing: false })),
-      );
-      const open = entries<Report>(fields, `report:${memberId}:`)
-        .flatMap(({ value }) => openPeriods(value))
-        .map(({ name, since, until, ongoing }): Period => ({ name, since, until, ongoing }));
-      const choices = choicesOf(fields, memberId);
-      return [...open, ...closed]
-        .filter(({ since }) => since >= from)
-        .map((period) => ({ ...period, name: shownName(period.name, choices) ?? period.name }))
-        .sort((a, b) => b.since - a.since);
+      return periodsOf(memberId, fields, days);
     },
 
     /** People delete their own account; the admin takes away someone's access. */

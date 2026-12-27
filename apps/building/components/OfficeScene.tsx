@@ -4,11 +4,12 @@ import dynamic from "next/dynamic";
 import { useCallback, useMemo, useState } from "react";
 import type { OfficeAgent } from "@/features/retro-office/core/types";
 import type { VisitorEvent } from "@/features/retro-office/core/visits";
-import { deskNote, ObjectNote, type Note } from "./ObjectNote";
+import { deskNote, ObjectNote, personNote, type Note } from "./ObjectNote";
 import { WallSign } from "./WallSign";
 import { createDefaultAgentAvatarProfile } from "@/lib/avatars/profile";
 import { agentColor, hash, NIGHT_THEME } from "@building/lib/look";
 import { OBJECTS } from "@building/lib/objects";
+import { PRESENCE_LABELS, type Presence } from "@building/lib/presence";
 import type { FloorAgent } from "@building/lib/service";
 
 const RetroOffice3D = dynamic(
@@ -28,8 +29,26 @@ const toOfficeAgent = ({ id, name, status }: FloorAgent): OfficeAgent => ({
   avatarProfile: createDefaultAgentAvatarProfile(id),
 });
 
-export function OfficeScene({ agents, floorId, title }: { agents: FloorAgent[]; floorId: string; title: string }) {
-  const officeAgents = useMemo(() => agents.map(toOfficeAgent), [agents]);
+/** Sorts before every agent, so the person always gets the first desk. */
+const PERSON = "0-person";
+
+const toOfficePerson = (floorId: string, name: string, { mode }: Presence): OfficeAgent => ({
+  ...toOfficeAgent({ id: floorId, name, status: mode === "free" ? "idle" : "working" }),
+  id: PERSON,
+  subtitle: PRESENCE_LABELS[mode],
+});
+
+export function OfficeScene({ agents, floorId, title, presence, onOpen }: {
+  agents: FloorAgent[];
+  floorId: string;
+  title: string;
+  presence?: Presence;
+  onOpen: (panel: string) => void;
+}) {
+  const officeAgents = useMemo(
+    () => [...(presence ? [toOfficePerson(floorId, title, presence)] : []), ...agents.map(toOfficeAgent)],
+    [agents, floorId, presence, title],
+  );
   // Wide enough to see the whole office: it is about 33 units across from this angle.
   const [zoom] = useState(() => {
     const width = window.innerWidth - (window.innerWidth >= 768 ? 256 : 0);
@@ -38,7 +57,8 @@ export function OfficeScene({ agents, floorId, title }: { agents: FloorAgent[]; 
   const [note, setNote] = useState<Note | null>(null);
   const closeNote = useCallback(() => setNote(null), []);
   const visitor = useMemo(() => {
-    const noteFor = (event: VisitorEvent): Note => {
+    const noteFor = (event: Exclude<VisitorEvent, { kind: "open" }>): Note => {
+      if (event.kind === "desk" && event.agentId === PERSON && presence) return personNote(title, presence);
       if (event.kind === "desk") return deskNote(agents.find(({ id }) => id === event.agentId));
       if (event.kind === "clock") {
         return { title: new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }), lines: ["Hora local"] };
@@ -49,8 +69,8 @@ export function OfficeScene({ agents, floorId, title }: { agents: FloorAgent[]; 
         ? { title: "Faltam jogadores", lines: ["São precisos dois agentes livres."] }
         : { title: "Estão todos a trabalhar", lines: ["Tenta de novo daqui a pouco."] };
     };
-    return { objects: OBJECTS, onEvent: (event: VisitorEvent) => setNote(noteFor(event)) };
-  }, [agents]);
+    return { objects: OBJECTS, onEvent: (event: VisitorEvent) => (event.kind === "open" ? onOpen(event.panel) : setNote(noteFor(event))) };
+  }, [agents, onOpen, presence, title]);
   return (
     <>
     <RetroOffice3D

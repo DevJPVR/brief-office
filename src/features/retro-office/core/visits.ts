@@ -25,12 +25,15 @@ export type VisitorAction =
   | { kind: "desk"; elsewhere: CallAction }
   | { kind: "pingpong" }
   | { kind: "clock" }
+  /** Opens something of the page around the office. */
+  | { kind: "open"; panel: string }
   | { kind: "lamp" }
   | { kind: "door" };
 export type VisitorObject = { label: string; hint: string; action: VisitorAction };
 export type VisitorEvent =
   | { kind: "desk"; agentId: string | null }
   | { kind: "clock" }
+  | { kind: "open"; panel: string }
   /** Not enough free agents for what was clicked. */
   | { kind: "busy"; needed: number };
 /** Turns on clicking objects without giving access to the panels behind them. */

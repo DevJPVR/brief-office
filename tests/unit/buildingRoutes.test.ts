@@ -20,6 +20,12 @@ const load = async () => ({
   connect: await import("../../apps/building/app/api/connect/route"),
   claim: await import("../../apps/building/app/api/connect/claim/route"),
   report: await import("../../apps/building/app/api/report/route"),
+  presence: await import("../../apps/building/app/api/presence/route"),
+  help: await import("../../apps/building/app/api/help/route"),
+  tips: await import("../../apps/building/app/api/tips/route"),
+  tip: await import("../../apps/building/app/api/tips/[id]/route"),
+  week: await import("../../apps/building/app/api/week/route"),
+  offer: await import("../../apps/building/app/api/help/[id]/route"),
 });
 let api: Awaited<ReturnType<typeof load>>;
 let tokenRequests: URLSearchParams[];
@@ -145,17 +151,39 @@ describe("building routes", () => {
       .readdirSync(API, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith("route.ts"));
     expect(routes.sort()).toEqual([
-      "agents/route.ts", "building/route.ts", "connect/claim/route.ts", "connect/route.ts", "history/route.ts",
+      "agents/route.ts", "building/route.ts", "connect/claim/route.ts", "connect/route.ts", "help/[id]/route.ts",
+      "help/route.ts", "history/route.ts",
       "login/callback/route.ts", "login/route.ts", "logout/route.ts", "members/[id]/access/route.ts",
-      "members/[id]/route.ts", "report/route.ts",
+      "members/[id]/route.ts", "presence/route.ts", "report/route.ts", "tips/[id]/route.ts",
+      "tips/route.ts", "week/route.ts",
     ]);
   });
 
   it("hides_everything_without_a_session", async () => {
     expect((await api.building.GET(get())).status).toBe(401);
     expect((await api.history.GET(get())).status).toBe(401);
+    expect((await api.week.GET(get())).status).toBe(401);
+    expect((await api.tips.GET(get())).status).toBe(401);
     expect((await api.connect.POST(request({}))).status).toBe(401);
     expect((await api.agents.POST(request({ project: "Site", hidden: true }))).status).toBe(401);
+  });
+
+  it("team_routes_need_a_session_and_the_same_site", async () => {
+    const { session: cookie } = await signIn();
+    const params = { params: Promise.resolve({ id: "x" }) };
+    const calls = [
+      (sent: Request) => api.presence.POST(sent),
+      (sent: Request) => api.help.POST(sent),
+      (sent: Request) => api.week.POST(sent),
+      (sent: Request) => api.tips.POST(sent),
+      (sent: Request) => api.tip.POST(sent, params),
+      (sent: Request) => api.offer.POST(sent, params),
+    ];
+    for (const call of calls) {
+      expect((await call(request({}))).status).toBe(401);
+      expect((await call(request({}, { cookie, origin: "https://evil.example" }))).status).toBe(403);
+      expect((await call(request({}, { cookie }))).status).toBe(400);
+    }
   });
 
   it("rejects_changes_from_other_sites", async () => {

@@ -20,6 +20,18 @@ export function Brand({ className }: { className?: string }) {
 /** For the one thing most people come to do. */
 export const PRIMARY = "border-[#93da43] bg-[#93da43] font-semibold text-[#0f2925] hover:border-[#b4e979] hover:bg-[#b4e979]";
 
+const relative = new Intl.RelativeTimeFormat("pt-PT", { numeric: "auto" });
+export const timeAgo = (time: number) => {
+  const minutes = Math.round((Date.now() - time) / 60_000);
+  if (minutes < 1) return "agora mesmo";
+  if (minutes < 60) return relative.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? relative.format(-hours, "hour") : relative.format(-Math.round(hours / 24), "day");
+};
+
+export const FIELD =
+  "w-full min-w-0 rounded-lg border border-white/15 bg-[#06110f] px-3 py-2 text-sm font-normal text-white placeholder:text-white/40 focus-visible:outline-2 focus-visible:outline-[#93da43]";
+
 export function Button({ className, ...props }: ComponentProps<"button">) {
   return (
     <button
@@ -54,9 +66,9 @@ export function ErrorText({ children }: { children: ReactNode }) {
   ) : null;
 }
 
-export function CopyBox({ label, text }: { label: string; text: string }) {
+export const useCopy = () => {
   const [copied, setCopied] = useState(false);
-  const copy = async () => {
+  const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -65,11 +77,16 @@ export function CopyBox({ label, text }: { label: string; text: string }) {
       // The text stays visible and can be selected by hand.
     }
   };
+  return { copied, copy };
+};
+
+export function CopyBox({ label, text }: { label: string; text: string }) {
+  const { copied, copy } = useCopy();
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between text-sm text-white/75">
         {label}
-        <Button className="px-2 py-1 text-xs" onClick={copy}>
+        <Button className="px-2 py-1 text-xs" onClick={() => void copy(text)}>
           {copied ? "Copiado" : "Copiar"}
         </Button>
       </div>
@@ -84,8 +101,9 @@ export function PrivacyNote() {
   return (
     <p className="text-xs leading-relaxed text-white/60">
       As pessoas do prédio vêem o teu nome, os nomes que deres aos agentes e se estão a trabalhar. Se deixares, vêem
-      também os números do dia, como os tokens gastos. Fica guardado durante
-      90 dias quando cada agente trabalhou, e só tu vês esse histórico no prédio. As conversas e os ficheiros nunca saem
+      também os números do dia, como os tokens gastos. Quando um agente está à espera da tua resposta, só tu ficas a saber. Fica guardado durante
+      90 dias quando cada agente trabalhou, e só tu vês esse histórico no prédio. O teu
+      estado, os pedidos de ajuda, a tua parte da semana e os truques que escreveres são vistos por todos. As conversas e os ficheiros nunca saem
       do teu PC.
     </p>
   );

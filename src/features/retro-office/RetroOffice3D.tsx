@@ -4680,8 +4680,8 @@ export function RetroOffice3D({
         }
         action = action.elsewhere;
       }
-      if (action.kind === "clock") {
-        visitor.onEvent({ kind: "clock" });
+      if (action.kind === "clock" || action.kind === "open") {
+        visitor.onEvent(action);
         return;
       }
       if (action.kind === "lamp" || action.kind === "door") {

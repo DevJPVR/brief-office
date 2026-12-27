@@ -78,6 +78,18 @@ describe("building connector", () => {
     for (const text of ["cliente-secreto", sessionId(1), PRIVATE, dir]) expect(sent).not.toContain(text);
   });
 
+  it("tells_when_an_agent_is_waiting_for_an_answer", async () => {
+    register(1, "/work/shop", "busy");
+    answers = ["Loja", "s"];
+    const program = connector();
+    await program.start({ site: SITE, code: "abc" });
+    await program.tick();
+    register(1, "/work/shop", "waiting");
+    time += 6_000;
+    await program.tick();
+    expect(reports().map(({ agents: [{ status, waiting }] }) => [status, waiting])).toEqual([["working", undefined], ["idle", true]]);
+  });
+
   it("shares_nothing_without_confirmation", async () => {
     register(1, "/work/shop");
     answers = ["Loja", "n"];

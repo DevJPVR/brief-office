@@ -59,9 +59,9 @@ export const OBJECTS: Record<string, VisitorObject> = {
   cabinet: call("Armário", go(8, "Está tudo arrumado.")),
   vending: call("Máquina de vendas", go(10, "Um chocolate, por favor.")),
 
-  bookshelf: call("Estante", go(12, "Vou ler um bocadinho.")),
-  whiteboard: call("Quadro branco", go(12, "Tenho uma ideia.")),
-  kanban_board: call("Quadro de tarefas", go(12, "O que falta fazer?")),
+  bookshelf: { label: "Estante", hint: "clica para ver os truques da equipa", action: { kind: "open", panel: "tips" } },
+  whiteboard: { label: "Quadro branco", hint: "clica para ver os pedidos de ajuda", action: { kind: "open", panel: "help" } },
+  kanban_board: { label: "Quadro da equipa", hint: "clica para ver a semana da equipa", action: { kind: "open", panel: "week" } },
   easel: call("Cavalete", go(15, "Hoje sinto-me artista.")),
   printer: call("Impressora", go(8, "Ainda se imprime?")),
   plant: call("Planta", go(8, "Precisa de água.")),
