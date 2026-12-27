@@ -42,7 +42,7 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 
 ## What is shared
 
-The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. The building keeps when each agent worked for 90 days and shows that history only to its own user.
+The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. If the user allows it on the settings page, it also sends how much each session did today, in numbers only: tokens, requests, files changed, commands and minutes. The agents mention them in their conversations on the rooftop (`lib/talk.ts`), which are written in advance and use no AI model. The building keeps when each agent worked for 90 days and shows that history only to its own user.
 
 There are two ways to run it:
 

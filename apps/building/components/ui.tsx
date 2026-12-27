@@ -83,7 +83,8 @@ export function CopyBox({ label, text }: { label: string; text: string }) {
 export function PrivacyNote() {
   return (
     <p className="text-xs leading-relaxed text-white/60">
-      As pessoas do prédio vêem o teu nome, os nomes que deres aos agentes e se estão a trabalhar. Fica guardado durante
+      As pessoas do prédio vêem o teu nome, os nomes que deres aos agentes e se estão a trabalhar. Se deixares, vêem
+      também os números do dia, como os tokens gastos. Fica guardado durante
       90 dias quando cada agente trabalhou, e só tu vês esse histórico no prédio. As conversas e os ficheiros nunca saem
       do teu PC.
     </p>

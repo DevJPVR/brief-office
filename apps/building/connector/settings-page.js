@@ -35,10 +35,12 @@ const settingsPage = (nonce) => `<!doctype html>
     <div class="card" id="projects"></div>
     <div class="card"><label class="new"><input type="checkbox" id="new"><span><strong>Mostrar projetos novos automaticamente</strong><br>
       <small>Aparecem com o nome da pasta. Desliga se as tuas pastas tiverem nomes de clientes ou de trabalho confidencial.</small></span></label></div>
+    <div class="card"><label class="new"><input type="checkbox" id="today"><span><strong>Mostrar os números do dia</strong><br>
+      <small>Os teus agentes falam deles na cobertura: tokens, pedidos, ficheiros alterados, comandos e tempo de trabalho. Só saem os números, contados neste PC.</small></span></label></div>
     <div class="actions"><button class="main" id="save"></button><button type="button" id="pause">Parar de partilhar</button><a class="button" id="site">Abrir o prédio</a></div>
   </form>
   <p id="status" role="status"></p>
-  <footer><p>Os teus colegas vêem só estes nomes e se cada agente está a trabalhar. As conversas e os ficheiros nunca saem deste PC.</p>
+  <footer><p>Os teus colegas vêem estes nomes, se cada agente está a trabalhar e, se deixares, os números do dia. As conversas e os ficheiros nunca saem deste PC.</p>
   <button type="button" id="remove">Remover deste PC</button></footer>
 </main>
 <script nonce="${nonce}">
@@ -67,7 +69,7 @@ const settingsPage = (nonce) => `<!doctype html>
     if (rows.size === 0) $("projects").replaceChildren();
     for (const project of state.projects) if (!rows.has(project.path)) addRow(project, project.decided ? project.visible : first || state.shareNew);
     if (rows.size === 0) $("projects").textContent = "Ainda não há sessões do Claude Code abertas. Quando abrires uma, aparece aqui.";
-    if (!touched) $("new").checked = first || state.shareNew;
+    if (!touched) { $("new").checked = first || state.shareNew; $("today").checked = first || state.shareToday === true; }
     $("intro").textContent = state.ended ? "Esta ligação foi terminada. Para voltar, instala outra vez a partir do site."
       : state.sharing ? "Ligado. Arranca sozinho com o PC e podes fechar esta página."
       : "Ainda nada está a ser partilhado. Escolhe o que os teus colegas podem ver.";
@@ -76,11 +78,11 @@ const settingsPage = (nonce) => `<!doctype html>
     $("site").href = state.site || "#";
     $("form").hidden = Boolean(state.ended);
   };
-  $("new").onchange = () => { touched = true; };
+  $("new").onchange = $("today").onchange = () => { touched = true; };
   $("form").onsubmit = async (event) => {
     event.preventDefault();
     try {
-      await post("/save", { shareNew: $("new").checked, projects: [...rows].map(([path, row]) => ({ path, name: row.name.value, visible: row.show.checked })) });
+      await post("/save", { shareNew: $("new").checked, shareToday: $("today").checked, projects: [...rows].map(([path, row]) => ({ path, name: row.name.value, visible: row.show.checked })) });
       touched = false; await load(); say("Guardado. O prédio atualiza-se dentro de segundos.");
     } catch { say("Não consegui guardar. Tenta de novo."); }
   };

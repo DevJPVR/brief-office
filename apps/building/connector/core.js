@@ -1,19 +1,22 @@
 "use strict";
 
 // Sends which Claude Code sessions are open on this computer, and whether each
-// one is working, to a shared building. Only names the user typed leave the
-// computer: no conversations, folders or session ids.
+// one is working, to a shared building. What leaves the computer is a name for
+// each project and, if the user agrees, how much was done today in numbers.
+// Never conversations, paths or session ids.
 
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { randomBytes } = require("crypto");
 const { createClaudeSessions } = require("../../../server/claude-sessions.js");
+const { createTodayCounter } = require("./today.js");
 
 const MAX_AGENTS = 20;
 const MAX_NAME = 36; // Leaves room for the number of repeated sessions.
 const MIN_SEND_INTERVAL_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
+const COUNT_INTERVAL_MS = 15_000;
 const MAX_RETRY_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -32,7 +35,7 @@ const folderName = (project) =>
 /** Turns sessions into what is sent. Projects without a name are left out. */
 function createReportBuilder() {
   const ids = new Map();
-  return (sessions, nameOf) => {
+  return (sessions, nameOf, todayOf) => {
     const count = new Map();
     const agents = [];
     for (const session of sessions) {
@@ -46,6 +49,7 @@ function createReportBuilder() {
         id: ids.get(session.id),
         name: number === 1 ? name : `${name} ${number}`,
         status: session.runId ? "working" : "idle",
+        ...todayOf(session),
       });
     }
     return { agents };
@@ -89,7 +93,12 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
   const config = readConfig(configFile);
   const sessions = createClaudeSessions({ configDir: claudeConfigDir, readMessages: false });
   const buildReport = createReportBuilder();
-  let lastBody = null;
+  const countToday = createTodayCounter(
+    claudeConfigDir ?? (process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")),
+  );
+  let todayBySession = new Map();
+  let countedAt = -Infinity;
+  let lastState = null;
   let lastSentAt = -Infinity;
   let retryAt = -Infinity;
   let retryDelay = 0;
@@ -114,7 +123,17 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
   };
   // Someone who already confirmed in the terminal does not have to start again.
   const isSharing = () => config.sharing ?? Object.values(config.projects).some(({ name }) => name);
-  const currentReport = () => (ask || isSharing() ? buildReport(sessions.list(), nameOf) : { agents: [] });
+  const todayOf = ({ id }) => {
+    const today = config.shareToday ? todayBySession.get(id) : null;
+    return today ? { today } : {};
+  };
+  const currentReport = () => (ask || isSharing() ? buildReport(sessions.list(), nameOf, todayOf) : { agents: [] });
+  const updateToday = () => {
+    if (!config.shareToday || !(ask || isSharing()) || now() - countedAt < COUNT_INTERVAL_MS) return;
+    countedAt = now();
+    const shown = sessions.list().filter((session) => nameOf(projectOf(session)));
+    todayBySession = new Map(shown.map(({ id }) => [id, countToday(id.replace(/^session-/, ""), Date.now())]));
+  };
   const openProjects = () => [...new Set(sessions.list().map(projectOf))];
 
   const undecidedProjects = () =>
@@ -183,9 +202,13 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
         asking = true;
         void askAboutProjects().finally(() => (asking = false));
       }
-      const body = JSON.stringify(currentReport());
+      updateToday();
+      const report = currentReport();
+      const body = JSON.stringify(report);
+      // Numbers change all the time while an agent works, so they wait for the next sign of life.
+      const state = JSON.stringify(report.agents.map(({ id, name, status }) => [id, name, status]));
       const time = now();
-      const due = body === lastBody ? HEARTBEAT_MS : MIN_SEND_INTERVAL_MS;
+      const due = state === lastState ? HEARTBEAT_MS : MIN_SEND_INTERVAL_MS;
       if (time < retryAt || time - lastSentAt < due) return;
       const response = await post("/api/report", body, { Authorization: `Bearer ${config.token}` }).catch(
         () => null,
@@ -204,7 +227,7 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
       if (retryDelay > 0) log("Ligação ao prédio recuperada.");
       retryDelay = 0;
       retryAt = -Infinity;
-      lastBody = body;
+      lastState = state;
       lastSentAt = time;
     },
 
@@ -215,6 +238,7 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
         site: config.site ?? null,
         sharing: isSharing(),
         shareNew: config.shareNew ?? null,
+        shareToday: config.shareToday ?? null,
         projects: [...new Set([...open, ...Object.keys(config.projects)])].map((project) => {
           const choice = Object.hasOwn(config.projects, project) ? config.projects[project] : null;
           return {
@@ -228,8 +252,8 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
       };
     },
 
-    /** @param {{ shareNew?: unknown, projects?: unknown }} choices */
-    saveSettings({ shareNew, projects }) {
+    /** @param {{ shareNew?: unknown, shareToday?: unknown, projects?: unknown }} choices */
+    saveSettings({ shareNew, shareToday, projects }) {
       const known = new Set([...openProjects(), ...Object.keys(config.projects)]);
       for (const entry of Array.isArray(projects) ? projects : []) {
         if (!known.has(entry?.path)) continue;
@@ -237,7 +261,10 @@ function createConnector({ configFile, claudeConfigDir, ask, log, fetch = global
         config.projects[entry.path] = name ? { name } : { hidden: true };
       }
       config.shareNew = shareNew === true;
+      config.shareToday = shareToday === true;
       config.sharing = true;
+      countedAt = -Infinity;
+      lastSentAt = -Infinity;
       save();
     },
 

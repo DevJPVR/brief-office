@@ -101,6 +101,23 @@ describe("background program", () => {
     expect(sent[0]).toMatchObject([{ name: "Loja" }]);
   });
 
+  it("sends_the_numbers_of_the_day_only_when_allowed", async () => {
+    open("/work/loja");
+    const project = path.join(dir, "projects", "p");
+    fs.mkdirSync(project, { recursive: true });
+    const answer = { type: "assistant", timestamp: new Date().toISOString(), message: { id: "m1", usage: { input_tokens: 7, output_tokens: 5 }, content: [] } };
+    fs.writeFileSync(path.join(project, "11111111-2222-4333-8444-555555555555.jsonl"), `${JSON.stringify(answer)}\n`);
+    const port = await start({ projects: { "/work/loja": { name: "Loja" } } });
+    await next();
+    expect(sent.at(-1)![0]).not.toHaveProperty("today");
+    await save(port, { shareNew: false, shareToday: true, projects: [] });
+    await next();
+    expect(sent.at(-1)![0]).toMatchObject({ name: "Loja", today: { tokens: 12, tasks: 0, files: 0, commands: 0, minutes: 0 } });
+    await save(port, { shareNew: false, shareToday: false, projects: [] });
+    await next();
+    expect(sent.at(-1)![0]).not.toHaveProperty("today");
+  });
+
   it("pauses_and_stops_reporting_when_the_building_refuses", async () => {
     open("/work/loja");
     const port = await start({ projects: { "/work/loja": { name: "Loja" } } });
@@ -148,6 +165,23 @@ describe("installers", () => {
   it("escape_paths_in_autostart", () => {
     expect(macPlist({ node: "/U/a&b/node", script: "/s", log: "/l" })).toContain("/U/a&amp;b/node");
     expect(windowsScript({ node: "C:\\O'Brien\\node.exe", script: "C:\\O'Brien\\c.cjs" })).toContain("'C:\\O''Brien\\node.exe'");
+  });
+});
+
+describe("numbers of the day in the building", () => {
+  it("shows_valid_numbers_and_refuses_anything_else", async () => {
+    const building = createBuilding({ store: createMemoryStore(), adminEmail: "" });
+    const session = await building.login({ email: "a@x.example", name: "Ana", subject: "1" });
+    const token = await building.claimConnectCode(await building.createConnectCode(session));
+    const today = { tokens: 12, tasks: 1, files: 0, commands: 2, minutes: 3 };
+    const agent = { id: "abcdef12", name: "Loja", status: "idle" };
+    await building.report(token, { agents: [{ ...agent, today }] });
+    expect((await building.view(session)).floors[0].agents[0].today).toEqual(today);
+    for (const wrong of [null, "texto", { ...today, tokens: -1 }, { ...today, tokens: "segredo" }, { ...today, extra: 1 }, { tokens: 1 }]) {
+      await expect(building.report(token, { agents: [{ ...agent, today: wrong }] })).rejects.toMatchObject({ status: 400 });
+    }
+    await building.report(token, { agents: [agent] });
+    expect((await building.view(session)).floors[0].agents[0]).not.toHaveProperty("today");
   });
 });
 

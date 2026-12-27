@@ -1,2 +1,9 @@
 @import "../../../src/app/globals.css";
 @source "../../../src";
+
+@keyframes bubble {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

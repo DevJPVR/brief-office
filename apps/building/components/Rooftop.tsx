@@ -9,6 +9,7 @@ import { BRAND, drawSymbol } from "@building/lib/brand";
 import { agentColor, hash, LOOK } from "@building/lib/look";
 import { createRooftop, ROOFTOP_CAPACITY, STATIONS, type Rooftop as Director, type Walker } from "@building/lib/rooftop";
 import type { Floor } from "@building/lib/service";
+import { createTalks, placeBubbles, type Bubble, type Speaker } from "@building/lib/talk";
 import { Block, City, glow, LIT, material, Plant, RobotBody, SHARED, Touch, toTexture } from "./parts";
 
 const WIDTH = 36;
@@ -17,7 +18,7 @@ const SCREEN_PAGES = 3;
 const PAGE_MS = 9000;
 const HOOP = { x: -2.4, y: 2.3 };
 
-type Guest = { key: string; id: string; name: string; owner: string; working: boolean };
+type Guest = Speaker & { id: string };
 
 const stationOf = (id: string) => STATIONS.find((station) => station.id === id)!;
 const MATS = ["#8154fc", LOOK.lime, "#38bdf8", "#f472b6"].map((color) => material(color, 0.3));
@@ -37,6 +38,7 @@ const guestsOf = (floors: Floor[]): Guest[] =>
         name: agent.name,
         owner: floor.name,
         working: agent.status === "working",
+        today: agent.today,
       })),
     )
     .sort((a, b) => Number(b.working) - Number(a.working))
@@ -122,7 +124,57 @@ const pose = (body: THREE.Object3D, walker: Walker, time: number) => {
   body.scale.y = 1;
 };
 
-function Guests({ guests, director, still }: { guests: Guest[]; director: Director; still: boolean }) {
+/** Real text over the drawing, so it stays readable from far away. */
+function SpeechBubble({ name, owner, text }: { name: string; owner: string; text: string }) {
+  return (
+    <Html position={[0, 1.55, 0]} zIndexRange={[40, 30]} style={{ pointerEvents: "none" }}>
+      <div
+        data-bubble
+        aria-hidden="true"
+        className="invisible absolute bottom-0 left-0 w-max max-w-56 -translate-x-1/2 rounded-xl bg-white px-3 py-2 text-[#0f2925] shadow-lg motion-safe:animate-[bubble_180ms_ease-out]"
+      >
+        <span className="block truncate text-[11px] font-bold text-[#1f7a45]">
+          {name} · {owner}
+        </span>
+        <span className="block text-[13px] leading-snug font-semibold">{text}</span>
+        <span data-tail className="absolute top-full left-1/2 w-0.5 -translate-x-1/2 bg-white">
+          <span className="absolute -top-1.5 left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 bg-white" />
+        </span>
+      </div>
+    </Html>
+  );
+}
+
+/** Keeps the bubbles inside the picture and off each other. The tail still points at who is speaking. */
+function BubbleLayout() {
+  useFrame(({ gl, events }) => {
+    const view = gl.domElement.getBoundingClientRect();
+    // Where Html puts its elements, which is further out than the canvas's own parent.
+    const layer: HTMLElement | null = events.connected ?? gl.domElement.parentElement;
+    const bubbles = [...(layer?.querySelectorAll<HTMLElement>("[data-bubble]") ?? [])];
+    const boxes = bubbles.map((bubble) => {
+      const anchor = bubble.parentElement!.getBoundingClientRect();
+      return { x: anchor.x - view.x, y: anchor.y - view.y, width: bubble.offsetWidth, height: bubble.offsetHeight };
+    });
+    placeBubbles(boxes, view.width).forEach(({ right, up }, index) => {
+      const bubble = bubbles[index];
+      const tail = bubble.querySelector<HTMLElement>("[data-tail]")!;
+      bubble.style.left = `${right}px`;
+      bubble.style.bottom = `${up}px`;
+      bubble.style.visibility = "visible"; // Only now, so it never shows in the wrong place.
+      tail.style.left = `calc(50% - ${right}px)`;
+      tail.style.height = `${up}px`;
+    });
+  });
+  return null;
+}
+
+function Guests({ guests, director, still, bubbles }: {
+  guests: Guest[];
+  director: Director;
+  still: boolean;
+  bubbles: Bubble[];
+}) {
   const groups = useRef(new Map<string, THREE.Group>());
   useFrame(({ clock }, delta) => {
     const now = clock.elapsedTime;
@@ -151,6 +203,11 @@ function Guests({ guests, director, still }: { guests: Guest[]; director: Direct
         <RobotBody id={guest.id} working={guest.working} />
       </group>
       <NameTag guest={guest} />
+      {bubbles
+        .filter(({ key }) => key === guest.key)
+        .map(({ text }) => (
+          <SpeechBubble key={text} name={guest.name} owner={guest.owner} text={text} />
+        ))}
     </group>
   ));
 }
@@ -576,6 +633,16 @@ export function Rooftop({ floors }: { floors: Floor[] }) {
   const clockRef = useRef<THREE.Clock | null>(null);
   // Before drawing, so nobody appears for a moment in the wrong place.
   useLayoutEffect(() => director.sync(guests, clockRef.current?.elapsedTime ?? 0), [director, guests]);
+  const [talks] = useState(() => createTalks(director));
+  const [bubbles, setBubbles] = useState<Bubble[]>([]);
+  useEffect(() => {
+    const speakers = new Map(guests.map((guest) => [guest.key, guest]));
+    const timer = window.setInterval(() => {
+      const next = talks(clockRef.current?.elapsedTime ?? 0, speakers, new Date(), window.innerWidth < 640 ? 1 : undefined);
+      setBubbles((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [guests, talks]);
   const [hovered, setHovered] = useState<string | null>(null);
   const [counts, setCounts] = useState<Record<string, number>>({});
 
@@ -620,7 +687,8 @@ export function Rooftop({ floors }: { floors: Floor[] }) {
             onCall={call}
           />
         ))}
-        <Guests guests={guests} director={director} still={still} />
+        <Guests guests={guests} director={director} still={still} bubbles={bubbles} />
+        <BubbleLayout />
         <View />
       </Canvas>
       {total > guests.length ? (

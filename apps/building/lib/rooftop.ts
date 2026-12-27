@@ -160,6 +160,14 @@ export const createRooftop = (random: () => number = Math.random) => {
       }
       return called;
     },
+    /** One agent goes to where another one is, if there is room. */
+    join(key: string, host: string, now: number) {
+      const walker = walkers.get(key);
+      const other = walkers.get(host);
+      if (!walker || !other || walker.station === other.station || !send(walker, other.station, now)) return false;
+      other.until = Math.max(other.until, now + GATHERING);
+      return true;
+    },
     /** Agents already at an activity, not the ones on their way. */
     here: (id: string) =>
       [...walkers.values()].filter(({ station, path }) => STATIONS[station].id === id && path.length === 0),

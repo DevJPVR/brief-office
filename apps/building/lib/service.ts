@@ -1,7 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Store } from "./store";
 
-export type FloorAgent = { id: string; name: string; status: "working" | "idle" };
+/** What an agent did today, in numbers. Only there when its user chose to share it. */
+export type Today = Record<(typeof TODAY_KEYS)[number], number>;
+export type FloorAgent = { id: string; name: string; status: "working" | "idle"; today?: Today };
 export type Floor = { id: string; name: string; online: boolean; agents: FloorAgent[] };
 export type BuildingView = {
   me: { id: string; isAdmin: boolean };
@@ -32,6 +34,7 @@ const MAX_MEMBERS = 60;
 const MAX_AGENTS = 20;
 const MAX_DEVICES = 5;
 const MAX_NAME = 40;
+const TODAY_KEYS = ["tokens", "tasks", "files", "commands", "minutes"] as const;
 const MAX_SESSIONS_PER_MEMBER = 5;
 
 // One hash holds the present state, so showing the building costs one command:
@@ -61,20 +64,29 @@ const hasOnlyKeys = (value: unknown, keys: string[]): value is Record<string, un
   Object.keys(value).length === keys.length &&
   keys.every((key) => key in value);
 
+const parseToday = (value: unknown): Today | null => {
+  if (!hasOnlyKeys(value, [...TODAY_KEYS])) return null;
+  const valid = Object.values(value).every((entry) => Number.isSafeInteger(entry) && (entry as number) >= 0);
+  return valid ? (value as Today) : null;
+};
+
 const parseAgents = (body: unknown): FloorAgent[] => {
   const invalid = () => new BuildingError(400, "Estado inválido.");
   if (!hasOnlyKeys(body, ["agents"]) || !Array.isArray(body.agents)) throw invalid();
   if (body.agents.length > MAX_AGENTS) throw invalid();
   const ids = new Set<string>();
   return body.agents.map((agent: unknown) => {
-    if (!hasOnlyKeys(agent, ["id", "name", "status"])) throw invalid();
+    const hasToday = typeof agent === "object" && agent !== null && "today" in agent;
+    if (!hasOnlyKeys(agent, ["id", "name", "status", ...(hasToday ? ["today"] : [])])) throw invalid();
+    const today = hasToday ? parseToday(agent.today) : undefined;
+    if (today === null) throw invalid();
     const { id, status } = agent;
     const name = typeof agent.name === "string" ? stripName(agent.name) : "";
     if (!name || name.length > MAX_NAME) throw invalid();
     if (typeof id !== "string" || !/^[a-z0-9]{8,32}$/.test(id) || ids.has(id)) throw invalid();
     if (status !== "working" && status !== "idle") throw invalid();
     ids.add(id);
-    return { id, name, status };
+    return { id, name, status, ...(today ? { today } : {}) };
   });
 };
 
@@ -203,6 +215,7 @@ export function createBuilding({
               id: `${deviceId}-${agent.id}`,
               name: agent.name,
               status: agent.status,
+              ...(agent.today ? { today: agent.today } : {}),
             })),
           );
           return { id, name: value.name, online: live.length > 0, agents };
