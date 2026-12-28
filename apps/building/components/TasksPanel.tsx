@@ -1,42 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { callApi, messageOf } from "@building/lib/client";
-import { toColumns, type TasksView } from "@building/lib/tasks";
+import { useState } from "react";
+import { messageFor, toColumns } from "@building/lib/tasks";
 import { ErrorText } from "./ui";
+import { useTasks } from "./useTasks";
 
-const REFRESH_MS = 60_000;
 const day = new Intl.DateTimeFormat("pt-PT", { day: "numeric", month: "short" });
-
-const messageFor = (view: TasksView, mine: boolean) => {
-  if (view.state === "off") return "O prédio ainda não está ligado ao ClickUp.";
-  if (view.state === "private") return "As tarefas de cada pessoa só aparecem no quadro dela.";
-  if (view.state === "unknown") return `Não encontrei ${mine ? "o teu email" : "o email desta pessoa"} no ClickUp.`;
-  return view.tasks.length === 0 ? "Sem tarefas por fazer no ClickUp." : "";
-};
 
 /** The board of a floor: the ClickUp tasks of its person. Changes are made in ClickUp. */
 export function TasksPanel({ ownerId, mine }: { ownerId: string; mine: boolean }) {
-  const [view, setView] = useState<TasksView | null>(null);
-  const [error, setError] = useState("");
+  const { view, error } = useTasks(ownerId);
   const [openedAt] = useState(() => new Date().setHours(0, 0, 0, 0));
-  useEffect(() => {
-    let current = true;
-    const load = () =>
-      callApi<TasksView>(`/api/tasks/${ownerId}`, "GET")
-        .then((next) => {
-          if (!current) return;
-          setView(next);
-          setError("");
-        })
-        .catch((failure) => current && setError(messageOf(failure)));
-    void load();
-    const timer = window.setInterval(() => document.visibilityState === "visible" && void load(), REFRESH_MS);
-    return () => {
-      current = false;
-      window.clearInterval(timer);
-    };
-  }, [ownerId]);
   const message = view ? messageFor(view, mine) : "";
   return (
     <>

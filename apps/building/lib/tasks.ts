@@ -17,6 +17,14 @@ export type TasksView =
   /** Only the person sees them. */
   | { state: "private" };
 
+/** What a board says when it has no tasks to show. */
+export const messageFor = (view: TasksView, mine: boolean) => {
+  if (view.state === "off") return "O prédio ainda não está ligado ao ClickUp.";
+  if (view.state === "private") return "As tarefas de cada pessoa só aparecem no quadro dela.";
+  if (view.state === "unknown") return `Não encontrei ${mine ? "o teu email" : "o email desta pessoa"} no ClickUp.`;
+  return view.tasks.length === 0 ? "Sem tarefas por fazer no ClickUp." : "";
+};
+
 export type Column = { status: string; tasks: Task[] };
 
 /** One column for each status, in the order ClickUp has them, the most urgent task first. */

@@ -9,6 +9,7 @@ import { callApi, messageOf } from "@building/lib/client";
 import { LayoutEditor } from "./LayoutEditor";
 import { Button } from "./ui";
 import { deskNote, ObjectNote, personNote, type Note } from "./ObjectNote";
+import { TaskBoard } from "./TaskBoard";
 import { WallSign } from "./WallSign";
 import { createDefaultAgentAvatarProfile } from "@/lib/avatars/profile";
 import { agentColor, hash, NIGHT_THEME } from "@building/lib/look";
@@ -151,7 +152,12 @@ export function OfficeScene({ agents, floorId, title, presence, layoutAt, mine, 
       hideHud
       overviewZoom={zoom}
       theme={NIGHT_THEME}
-      sceneExtras={<WallSign />}
+      sceneExtras={
+        <>
+          <WallSign />
+          <TaskBoard ownerId={floorId} name={title} mine={mine} onOpen={editing ? undefined : () => onOpen("tasks", floorId)} />
+        </>
+      }
       visitor={visitor}
     />
     {editing ? null : (
