@@ -16,10 +16,13 @@ import { presenceLine, type Presence } from "@building/lib/presence";
 import { HelpPanel } from "./HelpPanel";
 import { WeekPanel } from "./WeekPanel";
 import { TipsPanel } from "./TipsPanel";
+import { PrivatePanel } from "./PrivatePanel";
+import { TasksPanel } from "./TasksPanel";
 import { SignIn } from "./SignIn";
 import { NoticesButton, showNotice, useNoticesOn } from "./Notices";
 import { Brand, Button, EntrancePage, ErrorText, PRIMARY } from "./ui";
 
+const MeetingScene = dynamic(() => import("./MeetingScene").then((module) => module.MeetingScene), { ssr: false });
 const Rooftop = dynamic(() => import("./Rooftop").then((module) => module.Rooftop), { ssr: false });
 const Tower = dynamic(() => import("./Tower").then((module) => module.Tower), { ssr: false });
 
@@ -34,6 +37,8 @@ type Panel =
   | { kind: "help" }
   | { kind: "week" }
   | { kind: "tips" }
+  | { kind: "private" }
+  | { kind: "tasks"; ownerId: string }
   | { kind: "agents" }
   | { kind: "blocked" }
   | { kind: "remove"; floor: Floor };
@@ -73,6 +78,8 @@ const SideTitle = ({ children }: { children: string }) => (
 const titleOf = (panel: Panel, myId: string) => {
   if (panel.kind === "connect") return "Ligar os meus agentes";
   if (panel.kind === "presence") return "O meu estado";
+  if (panel.kind === "tasks") return panel.ownerId === myId ? "As minhas tarefas" : "Tarefas";
+  if (panel.kind === "private") return "Só para mim";
   if (panel.kind === "tips") return "Truques da equipa";
   if (panel.kind === "week") return "A semana da equipa";
   if (panel.kind === "help") return "Pedidos de ajuda";
@@ -86,15 +93,25 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
   const [view, setView] = useState<BuildingView | null>(null);
   const [access, setAccess] = useState<"loading" | "in" | "out">("loading");
   const [offline, setOffline] = useState(false);
-  const [selected, setSelected] = useState(OVERVIEW);
+  const [selected, setPlace] = useState(OVERVIEW);
+  const [meeting, setMeeting] = useState<"this" | "last" | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const setSelected = useCallback((next: string) => {
+    setPlace(next);
+    setMeeting(null);
+  }, []);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const noticesOn = useNoticesOn();
   /** Panels that also open from an object on a floor. */
-  const openPlace = useCallback((kind: string) => {
-    if (kind !== "help" && kind !== "week" && kind !== "tips") return;
+  const openPlace = useCallback((kind: string, floorId?: string) => {
+    if (kind === "tasks" && floorId) {
+      setError("");
+      setPanel({ kind, ownerId: floorId });
+      return;
+    }
+    if (kind !== "help" && kind !== "week" && kind !== "tips" && kind !== "private") return;
     setError("");
     setPanel({ kind });
   }, []);
@@ -118,7 +135,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       if (failure instanceof ApiError && failure.status === 401) setAccess("out");
       else setOffline(true);
     }
-  }, [noticesOn, openPlace]);
+  }, [noticesOn, openPlace, setSelected]);
 
   useEffect(() => {
     const refreshIfVisible = () => {
@@ -247,6 +264,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
         </nav>
         <SideTitle>Equipa</SideTitle>
         <Button onClick={() => openPanel({ kind: "presence" })}>O meu estado</Button>
+        <Button onClick={() => openPanel({ kind: "tasks", ownerId: me.id })}>As minhas tarefas</Button>
         <Button onClick={() => openPanel({ kind: "help" })}>Pedidos de ajuda{helpNeeded > 0 ? ` (${helpNeeded})` : ""}</Button>
         <Button onClick={() => openPanel({ kind: "week" })}>A semana da equipa</Button>
         <Button onClick={() => openPanel({ kind: "tips" })}>Truques da equipa</Button>
@@ -255,6 +273,7 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
         {view.myAgents.length > 0 ? (
           <Button onClick={() => openPanel({ kind: "agents" })}>Gerir os meus agentes</Button>
         ) : null}
+        <Button onClick={() => openPanel({ kind: "private" })}>As minhas conversas e PRs</Button>
         <NoticesButton />
         <Button onClick={() => openPanel({ kind: "history" })}>O meu histórico</Button>
         {floor && (mine || me.isAdmin) ? (
@@ -272,11 +291,25 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
       </aside>
 
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-        {place === OVERVIEW ? (
+        {meeting ? (
+          <MeetingScene which={meeting} floors={floors} onLeave={() => setMeeting(null)} />
+        ) : place === OVERVIEW ? (
           <Tower levels={levels} onEnter={setSelected} />
         ) : (
           <>
-            {floor ? <OfficeScene floorId={floor.id} title={floor.name} agents={floor.agents} presence={floor.presence} onOpen={openPlace} /> : <Rooftop floors={floors} />}
+            {floor ? (
+              <OfficeScene
+                key={floor.id}
+                floorId={floor.id}
+                title={floor.name}
+                agents={floor.agents}
+                presence={floor.presence}
+                layoutAt={floor.layoutAt}
+                mine={floor.id === me.id}
+                onOpen={openPlace}
+                onChanged={refresh}
+              />
+            ) : <Rooftop floors={floors} />}
             <div className="absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] items-center gap-3">
               <Button className="shrink-0 bg-[#0a1d1a]" onClick={() => setSelected(OVERVIEW)}>Ver o prédio</Button>
               <p className="min-w-0 truncate rounded-lg bg-[#0a1d1a]/90 px-3 py-2 text-sm font-semibold text-white">
@@ -296,15 +329,25 @@ export function BuildingScreen({ problem }: { problem: string | null }) {
             aria-modal="true"
             aria-labelledby="panel-title"
             onKeyDown={(event) => event.key === "Escape" && openPanel(null)}
-            className="flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a1d1a] p-6 text-white shadow-2xl"
+            className={cn("flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-2xl border border-white/10 bg-[#0a1d1a] p-6 text-white shadow-2xl", panel.kind === "tasks" && "max-w-5xl")}
           >
             <h2 id="panel-title" className="text-lg font-semibold">
               {titleOf(panel, me.id)}
             </h2>
             {panel.kind === "connect" ? <ConnectHelp code={panel.code} /> : null}
             {panel.kind === "history" ? <HistoryPanel /> : null}
+            {panel.kind === "tasks" ? <TasksPanel key={panel.ownerId} ownerId={panel.ownerId} mine={panel.ownerId === me.id} /> : null}
+            {panel.kind === "private" ? <PrivatePanel /> : null}
             {panel.kind === "tips" ? <TipsPanel me={me} /> : null}
-            {panel.kind === "week" ? <WeekPanel meId={me.id} /> : null}
+            {panel.kind === "week" ? (
+              <WeekPanel
+                meId={me.id}
+                onMeet={(which) => {
+                  openPanel(null);
+                  setMeeting(which);
+                }}
+              />
+            ) : null}
             {panel.kind === "help" ? (
               <HelpPanel
                 floors={floors}

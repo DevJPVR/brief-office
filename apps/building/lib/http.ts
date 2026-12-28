@@ -66,11 +66,11 @@ export const redirectTo = (location: string, cookies: string[]) => {
   return new Response(null, { status: 302, headers });
 };
 
-export const readBody = async (request: Request): Promise<Record<string, unknown>> => {
+export const readBody = async (request: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> => {
   const tooLarge = () => new BuildingError(413, "Pedido demasiado grande.");
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) throw tooLarge();
+  if (Number(request.headers.get("content-length") ?? 0) > maxBytes) throw tooLarge();
   const text = await request.text();
-  if (Buffer.byteLength(text) > MAX_BODY_BYTES) throw tooLarge();
+  if (Buffer.byteLength(text) > maxBytes) throw tooLarge();
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body === "object" && body !== null) return body as Record<string, unknown>;

@@ -95,31 +95,28 @@ export function FollowCamController({
   followRef,
   agentsRef,
   agentLookupRef,
+  distance = 2,
+  tilt = Math.PI / 6,
 }: {
+  /** How far from the agent it starts, and how far down from straight above. */
+  distance?: number;
+  tilt?: number;
   followRef: MutableRefObject<string | null>;
   agentsRef: RefObject<RenderAgent[]>;
   agentLookupRef?: RefObject<Map<string, RenderAgent>>;
 }) {
   const { camera, set, size, gl } = useThree();
   const perspectiveCameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const originalCameraRef = useRef<THREE.PerspectiveCamera | null>(
-    camera instanceof THREE.PerspectiveCamera ? camera : null,
-  );
+  const originalCameraRef = useRef<typeof camera | null>(null);
   const wasFollowingRef = useRef(false);
   const lastAgentIdRef = useRef<string | null>(null);
   const thetaRef = useRef(0);
-  const phiRef = useRef(Math.PI / 6);
-  const radiusRef = useRef(2.0);
+  const phiRef = useRef(tilt);
+  const radiusRef = useRef(distance);
   const isDraggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const cameraPositionRef = useRef(new THREE.Vector3());
   const lookAtRef = useRef(new THREE.Vector3());
-
-  useEffect(() => {
-    if (camera instanceof THREE.PerspectiveCamera) {
-      originalCameraRef.current = camera;
-    }
-  }, [camera]);
 
   useEffect(() => {
     const element = gl.domElement;
@@ -188,6 +185,7 @@ export function FollowCamController({
 
       thetaRef.current = agent.facing + Math.PI;
       lastAgentIdRef.current = agentId;
+      originalCameraRef.current = camera;
       set({ camera: perspectiveCameraRef.current });
       wasFollowingRef.current = true;
     }

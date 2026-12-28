@@ -51,6 +51,7 @@ import type { MockTextMessageScenario } from "@/lib/office/text/types";
 import type { OfficeDeskMonitor } from "@/lib/office/deskMonitor";
 import type { OfficeAnimationState } from "@/lib/office/eventTriggers";
 import type { StandupMeeting } from "@/lib/office/standup/types";
+import type { EditorTools } from "@/features/retro-office/core/editor";
 import type { SkillStatusEntry } from "@/lib/skills/types";
 import type { StudioGatewayAdapterType } from "@/lib/studio/settings";
 import type {
@@ -151,6 +152,7 @@ import {
 import type {
   AgentVisit,
   FurnitureItem,
+  FurnitureSeed,
   JanitorActor,
   OfficeAgent,
   QaLabStationLocation,
@@ -1627,7 +1629,8 @@ function useAgentTick(
         }
       } else {
         // New agent — spawn at a random position and plan path to first target.
-        const { x: sx, y: sy } = pickSpawnPoint(agent.id);
+        // Whoever only shows up for a meeting is already at the table.
+        const { x: sx, y: sy } = meetingTarget ?? pickSpawnPoint(agent.id);
         const serverRoomRoute = resolveServerRoomRoute(sx, sy);
         const smsBoothRoute = resolveSmsBoothRoute(smsBoothItem, sx, sy);
         const phoneBoothRoute = resolvePhoneBoothRoute(phoneBoothItem, sx, sy);
@@ -2289,8 +2292,12 @@ const getAgentInitials = (name: string | null | undefined): string => {
 const buildInitialFurnitureLayout = (
   storageNamespace: string,
   layoutPreset: OfficeLayoutPreset,
-): FurnitureItem[] =>
-  ensureOfficeKanbanBoard(
+  layout?: FurnitureSeed[] | null,
+): FurnitureItem[] => {
+  // Exactly as it was saved: what was taken out stays out.
+  if (layout) return layout.map((item, index) => ({ ...item, _uid: `layout_${index}` }));
+  const saved = layout === undefined ? loadFurniture(storageNamespace) : null;
+  return ensureOfficeKanbanBoard(
     ensureOfficeJukebox(
       ensureOfficeQaLab(
         ensureOfficeGymRoom(
@@ -2299,7 +2306,7 @@ const buildInitialFurnitureLayout = (
               ensureOfficeSmsBooth(
                 ensureOfficeAtm(
                   ensureOfficePingPongTable(
-                    loadFurniture(storageNamespace) ?? materializeDefaults(layoutPreset),
+                    saved ?? materializeDefaults(layoutPreset),
                   ),
                 ),
               ),
@@ -2309,6 +2316,7 @@ const buildInitialFurnitureLayout = (
       ),
     ),
   );
+};
 
 export function RetroOffice3D({
   agents,
@@ -2318,6 +2326,10 @@ export function RetroOffice3D({
   theme = RETRO_THEME,
   hideHud = false,
   visitor = null,
+  layout,
+  followId = null,
+  centre,
+  editor,
   sceneExtras = null,
   overviewZoom = 56,
   storageNamespace = "default",
@@ -2439,6 +2451,14 @@ export function RetroOffice3D({
   hideHud?: boolean;
   /** With `readOnly`: clicking objects moves the agents, without opening any panel. */
   visitor?: Visitor | null;
+  /** The furniture, for pages that keep it themselves. `null` is the original office. */
+  layout?: FurnitureSeed[] | null;
+  /** The agent the camera goes after. */
+  followId?: string | null;
+  /** Where the camera starts looking, in office coordinates. The middle unless given. */
+  centre?: { x: number; y: number };
+  /** Turns on moving furniture, with the page's own controls. */
+  editor?: (tools: EditorTools) => ReactNode;
   /** Extra 3D objects drawn inside the office. */
   sceneExtras?: ReactNode;
   /** Starting zoom when only the local office is shown. */
@@ -2585,7 +2605,7 @@ export function RetroOffice3D({
   );
 
   const [furniture, setFurniture] = useState<FurnitureItem[]>(() =>
-    buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
+    buildInitialFurnitureLayout(storageNamespace, layoutPreset, layout).filter(
       (item) => !isRetiredPingPongLamp(item),
     ),
   );
@@ -2613,7 +2633,8 @@ export function RetroOffice3D({
           : defaultRemoteLayoutFurniture,
     [defaultRemoteLayoutFurniture, remoteLayoutSnapshot, remoteOfficeEnabled],
   );
-  const [editMode, setEditMode] = useState(false);
+  const [ownEditMode, setEditMode] = useState(false);
+  const editMode = editor !== undefined || ownEditMode;
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [hoverUid, setHoverUid] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState>({ kind: "idle" });
@@ -2654,7 +2675,7 @@ export function RetroOffice3D({
   ) {
     setFurnitureLayoutSource({ storageNamespace, layoutPreset });
     setFurniture(
-      buildInitialFurnitureLayout(storageNamespace, layoutPreset).filter(
+      buildInitialFurnitureLayout(storageNamespace, layoutPreset, layout).filter(
         (item) => !isRetiredPingPongLamp(item),
       ),
     );
@@ -2703,8 +2724,11 @@ export function RetroOffice3D({
   } | null>(null);
   const LOCAL_CAMERA_TARGET = useMemo(
     () =>
-      toWorld(LOCAL_OFFICE_CANVAS_WIDTH / 2, LOCAL_OFFICE_CANVAS_HEIGHT / 2),
-    [],
+      toWorld(
+        centre?.x ?? LOCAL_OFFICE_CANVAS_WIDTH / 2,
+        centre?.y ?? LOCAL_OFFICE_CANVAS_HEIGHT / 2,
+      ),
+    [centre?.x, centre?.y],
   );
   const CAM_POS = useMemo<[number, number, number]>(() => {
     if (remoteOfficeEnabled) return DISTRICT_CAMERA_POSITION;
@@ -2751,7 +2775,8 @@ export function RetroOffice3D({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const orbitRef = useRef<any>(null);
   // Follow cam: which agent to trail with a third-person perspective camera.
-  const [followAgentId, setFollowAgentId] = useState<string | null>(null);
+  const [ownFollowAgentId, setFollowAgentId] = useState<string | null>(null);
+  const followAgentId = followId ?? ownFollowAgentId;
   const followAgentIdRef = useRef<string | null>(null);
   const prevMonitorAgentIdRef = useRef<string | null>(null);
   const prevAtmUidRef = useRef<string | null>(null);
@@ -3266,14 +3291,16 @@ export function RetroOffice3D({
     [agents, selectedDeskActionAssignedAgentId],
   );
 
+  const keepsOwnLayout = layout === undefined;
   useEffect(() => {
+    if (!keepsOwnLayout) return;
     const timeoutId = window.setTimeout(() => {
       saveFurniture(furniture, storageNamespace);
     }, 300);
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [furniture, storageNamespace]);
+  }, [furniture, keepsOwnLayout, storageNamespace]);
 
   useEffect(() => {
     if (readOnly || storageNamespace !== "default") return;
@@ -4671,7 +4698,7 @@ export function RetroOffice3D({
     (uid: string) => {
       const item = furniture.find((entry) => entry._uid === uid);
       const object = item ? visitor?.objects[item.type] : undefined;
-      if (!visitor || !item || !object || pressedAtRef.current.moved) return;
+      if (editMode || !visitor || !item || !object || pressedAtRef.current.moved) return;
       let { action } = object;
       if (action.kind === "desk") {
         if (resolveDeskIndexForItem(item, deskLocations) >= 0) {
@@ -4726,6 +4753,7 @@ export function RetroOffice3D({
     },
     [
       deskLocations,
+      editMode,
       furniture,
       getWalkMap,
       renderAgentLookupRef,
@@ -4736,13 +4764,13 @@ export function RetroOffice3D({
     ],
   );
   const hoveredObject = useMemo(() => {
-    const item = visitor && hoverUid ? furniture.find(({ _uid }) => _uid === hoverUid) : null;
+    const item = visitor && !editMode && hoverUid ? furniture.find(({ _uid }) => _uid === hoverUid) : null;
     const object = item ? visitor?.objects[item.type] : undefined;
     if (!item || !object) return null;
     const { x, y, w, h } = getItemBounds(item);
     const [wx, , wz] = toWorld(x + w / 2, y + h / 2);
     return { ...object, position: [wx, 1.7, wz] as [number, number, number] };
-  }, [furniture, hoverUid, visitor]);
+  }, [editMode, furniture, hoverUid, visitor]);
 
   // E3 Idea 2: click a desk to send its assigned agent to walk and sit there.
   const handleDeskClick = useCallback(
@@ -5445,7 +5473,12 @@ export function RetroOffice3D({
             <OrbitControls
               ref={orbitRef}
               target={cameraTarget}
-              enabled={followAgentId === null && (!editMode || spaceDown)}
+              enabled={
+                followAgentId === null &&
+                (!editMode ||
+                  spaceDown ||
+                  (editor !== undefined && drag.kind === "idle" && !hoverUid))
+              }
               enableDamping
               dampingFactor={0.08}
               rotateSpeed={0.6}
@@ -5474,6 +5507,7 @@ export function RetroOffice3D({
             {/* Follow cam: third-person perspective camera trailing the selected agent. */}
             <FollowCamSystem
               followRef={followAgentIdRef}
+              {...(visitor ? { distance: 3.6, tilt: Math.PI / 3 } : {})}
               agentsRef={renderAgentsRef}
               agentLookupRef={renderAgentLookupRef}
             />
@@ -6633,7 +6667,7 @@ export function RetroOffice3D({
 
       {/* Follow cam HUD — shown while a third-person follow camera is active. */}
       {!immersiveOverlayActive &&
-        followAgentId &&
+        ownFollowAgentId &&
         (() => {
           const followed = agents.find((a) => a.id === followAgentId);
           return (
@@ -7087,14 +7121,30 @@ export function RetroOffice3D({
         </div>
       ) : null}
 
+      {editor?.({
+        types: PALETTE.map(({ type }) => type),
+        placing: drag.kind === "placing" ? drag.itemType : null,
+        selected: selectedItem && { type: resolveItemTypeKey(selectedItem) },
+        place: startPlacing,
+        cancel: () => {
+          closeSelectedEditor();
+          setGhostPos(null);
+          setWallDrawStart(null);
+        },
+        move: (dx, dy) => moveSelectedItem(dx, dy),
+        rotate: rotateSelectedItem,
+        remove: handleDelete,
+        layout: () => furniture.map(({ _uid, ...item }) => (void _uid, item)),
+      })}
+
       {/* Edit mode badge. */}
-      {!immersiveOverlayActive && editMode && (
+      {!immersiveOverlayActive && ownEditMode && (
         <div className="absolute top-3 left-3 px-3 py-1 rounded-md bg-amber-500/90 text-[#1a1008] text-xs font-bold uppercase tracking-widest pointer-events-none z-10">
           Edit Mode
         </div>
       )}
 
-      {!immersiveOverlayActive && editMode && selectedItem && (
+      {!immersiveOverlayActive && ownEditMode && selectedItem && (
         <div className="absolute top-12 right-16 w-64 rounded-lg border border-amber-800/30 bg-[#120e08]/95 p-3 shadow-xl backdrop-blur-sm z-20">
           <div className="mb-3 flex items-start justify-between gap-3">
             <div>
@@ -7223,7 +7273,7 @@ export function RetroOffice3D({
       )}
 
       {/* Object Drawer — bottom right above toolbar when open. */}
-      {!immersiveOverlayActive && editMode && drawerOpen && !selectedItem && (
+      {!immersiveOverlayActive && ownEditMode && drawerOpen && !selectedItem && (
         <div className="absolute bottom-14 right-3 w-52 max-h-[calc(100vh-100px)] overflow-y-auto rounded-lg bg-[#1c1610]/95 border border-amber-800/20 p-3 shadow-xl backdrop-blur-sm z-20">
           <div className="text-[10px] text-amber-500/70 font-bold uppercase tracking-widest mb-3">
             Objects

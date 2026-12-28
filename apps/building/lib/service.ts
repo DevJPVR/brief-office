@@ -3,7 +3,7 @@ import { listMyAgents, shownName, type Choice, type Choices, type MyAgent } from
 import type { Presence } from "./presence";
 import { BuildingError, entries, hasOnlyKeys, parse, stripName, type Fields } from "./records";
 import type { Store } from "./store";
-import { createTeam, type Help } from "./team";
+import { createTeam, type Help, type TaskSource } from "./team";
 
 export { BuildingError };
 
@@ -25,6 +25,8 @@ export type Floor = {
   /** What the person says about themselves. */
   presence?: Presence;
   help?: Help;
+  /** When its furniture last changed, if it ever did. */
+  layoutAt?: number;
 };
 export type BuildingView = {
   me: { id: string; isAdmin: boolean };
@@ -105,7 +107,9 @@ export function createBuilding({
   store,
   adminEmail,
   now = Date.now,
+  taskSource,
 }: {
+  taskSource?: TaskSource | null;
   store: Store;
   adminEmail: string;
   now?: () => number;
@@ -137,7 +141,7 @@ export function createBuilding({
       .sort((a, b) => b.since - a.since);
   };
 
-  const team = createTeam({ store, hash: HASH, now, authenticate, periodsOf });
+  const team = createTeam({ store, hash: HASH, now, authenticate, periodsOf, taskSource });
 
   const requireAdmin = async (session: string) => {
     const auth = await authenticate(session);
@@ -258,6 +262,7 @@ export function createBuilding({
           );
           const presence = team.presenceOf(fields, id);
           const help = team.helpOf(fields, id);
+          const layoutAt = team.layoutAt(fields, id);
           return {
             id,
             name: value.name,
@@ -265,6 +270,7 @@ export function createBuilding({
             agents,
             ...(presence ? { presence } : {}),
             ...(help ? { help } : {}),
+            ...(layoutAt ? { layoutAt } : {}),
           };
         });
       const blocked = admin

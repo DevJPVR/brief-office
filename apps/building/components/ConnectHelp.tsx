@@ -3,14 +3,13 @@
 import { useState } from "react";
 import { twMerge as cn } from "tailwind-merge";
 import { makeInstaller, type System } from "@building/lib/installer";
+import { LOCAL_PAGE } from "@building/lib/local";
 import { Button, CopyBox, PRIMARY, PrivacyNote } from "./ui";
 
 const SYSTEMS: { id: System; label: string }[] = [
   { id: "mac", label: "Mac" },
   { id: "windows", label: "Windows" },
 ];
-/** Where the installed program shows its page. Has to match PORT in connector/background.js. */
-const SETTINGS_PAGE = "http://127.0.0.1:47821";
 
 const STEPS: Record<System, string[]> = {
   mac: [
@@ -72,7 +71,7 @@ export function ConnectHelp({ code }: { code: string }) {
       </p>
       <p className="text-sm text-white/75">
         Já instalaste neste PC?{" "}
-        <a className="text-[#b4e979] underline" href={SETTINGS_PAGE} target="_blank" rel="noreferrer">
+        <a className="text-[#b4e979] underline" href={LOCAL_PAGE} target="_blank" rel="noreferrer">
           Mudar os projetos que mostro
         </a>
       </p>

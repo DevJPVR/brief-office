@@ -43,6 +43,12 @@ export const byProject = (parts: WeekPart[]): ProjectWeek[] => {
   return [...projects.values()].sort((a, b) => a.project.localeCompare(b.project, "pt"));
 };
 
+/** What fits in a speech bubble: only the projects. Everything else is read beside it. */
+export const spokenPart = ({ items }: WeekPart) => {
+  const text = items.map(({ project }) => project).join(", ");
+  return text.length > 36 ? `${text.slice(0, 35).trimEnd()}…` : text;
+};
+
 /** Ready to paste into a message or a document. */
 export const weekAsText = (title: string, parts: WeekPart[]) =>
   [title, ...byProject(parts).map(({ project, lines }) => [project, ...lines.map(({ name, text }) => `- ${text} (${name})`)].join("\n"))].join("\n\n");

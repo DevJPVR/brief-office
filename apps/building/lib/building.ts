@@ -1,4 +1,5 @@
 import { Redis } from "@upstash/redis";
+import { createClickUp } from "./clickup";
 import { createBuilding, type Building } from "./service";
 import { createMemoryStore, createRedisStore, type Store } from "./store";
 
@@ -17,10 +18,20 @@ const createStore = (): Store => {
   return (shared.__buildingMemory ??= createMemoryStore());
 };
 
+/** Without a key, the boards say that ClickUp is not connected. */
+const createTaskSource = () => {
+  const token = process.env.CLICKUP_TOKEN?.trim();
+  if (!token) return null;
+  return {
+    tasksOf: createClickUp({ token, teamId: process.env.CLICKUP_TEAM_ID?.trim() || undefined }),
+    shared: process.env.CLICKUP_SHARED === "true",
+  };
+};
+
 let building: Building | undefined;
 
 export const getBuilding = (): Building =>
   (building ??= createBuilding({
     store: createStore(),
-    adminEmail: process.env.ADMIN_EMAIL ?? "",
+    adminEmail: process.env.ADMIN_EMAIL ?? "", taskSource: createTaskSource(),
   }));

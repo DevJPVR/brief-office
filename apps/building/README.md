@@ -37,6 +37,9 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 | `ADMIN_EMAIL` | The person who can take away and restore access. |
 | `NEXT_PUBLIC_BRAND_NAME` | Optional. The name on the building and its pages. Read when building the site. |
 | `NEXT_PUBLIC_BRAND_SYMBOL` | Optional. A one-colour SVG symbol as view box and path: `0 0 24 24\|M0 0h24v24z`, without the backslash. Read when building the site. |
+| `CLICKUP_TOKEN` | Optional. A ClickUp personal token (`pk_…`), used only to read. Turns on the task boards. |
+| `CLICKUP_TEAM_ID` | Optional. The workspace, when the token opens more than one. |
+| `CLICKUP_SHARED` | Optional. With `true`, people also see the tasks on each other's boards. The token's account decides what can be seen, so use one that has no access to private folders. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The OAuth client from step 3. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Database. `KV_REST_API_URL` and `KV_REST_API_TOKEN` also work. |
 
@@ -44,7 +47,11 @@ Open `http://localhost:3100`. Without a Redis database, data is kept in memory a
 
 The connector (`connector/`, served as `/connect.cjs`) sends the name of each project and whether each session is working or idle. It does not open conversation files and does not send paths or session ids. If the user allows it on the settings page, it also sends how much each session did today, in numbers only: tokens, requests, files changed, commands and minutes. The agents mention them in their conversations on the rooftop (`lib/talk.ts`), which are written in advance and use no AI model. When an agent stops to wait for its user, the connector says so and the building tells only that user. The building keeps when each agent worked for 90 days and shows that history only to its own user.
 
-People can also tell each other things, always by their own hand (`lib/team.ts`): how they are now (fades after 12 hours), a request for help (7 days), their part of the week (8 weeks) and tips (until deleted). The weekly summary suggests project names from the person's own history, and shares only what they write. Everything goes when the account is deleted. The whiteboard, the team board and the bookshelf on each floor open these too.
+People can also tell each other things, always by their own hand (`lib/team.ts`): how they are now (fades after 12 hours), a request for help (7 days), their part of the week (8 weeks) and tips (until deleted). The weekly summary suggests project names from the person's own history, and shares only what they write. Everything goes when the account is deleted. The whiteboard, the meeting table and the bookshelf on each floor open these too. "Fazer a reunião" seats everyone who shared their part around the table, on the screen of whoever opens it.
+
+People furnish their own floor with the same editor as the local office. What they save is checked in `lib/layout.ts`, because everyone else draws it.
+
+Conversations and pull requests are only on pages of the installed program (`connector/private-pages.js`), never in the building. It reads conversations while someone has that page open, and uses the GitHub account of the `gh` tool on that computer. Any program or user of that same computer can reach a local page, so shared computers are not a good place for it.
 
 Notices are shown by the browser while a tab with the building is open. Nothing is sent to a push service.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mondayOf, projectNames, weekAsText } from "@building/lib/week";
+import { mondayOf, projectNames, spokenPart, weekAsText } from "@building/lib/week";
 
 describe("weekly summary", () => {
   it("starts_weeks_on_monday", () => {
@@ -19,5 +19,11 @@ describe("weekly summary", () => {
       { id: "2", name: "Rita", items: [{ project: "site", text: "Textos" }, { project: "Loja", text: "Pagamentos" }] },
     ];
     expect(weekAsText("Semana", parts)).toBe("Semana\n\nLoja\n- Pagamentos (Rita)\n\nSite\n- Menu novo (Ana)\n- Textos (Rita)");
+  });
+
+  it("says_only_what_fits_in_a_bubble", () => {
+    const part = (...projects: string[]) => ({ id: "1", name: "Ana", items: projects.map((project) => ({ project, text: "x" })) });
+    expect(spokenPart(part("Site", "Loja"))).toBe("Site, Loja");
+    expect(spokenPart(part("a".repeat(60)))).toHaveLength(36);
   });
 });

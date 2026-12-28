@@ -103,7 +103,7 @@ export function PrivacyNote() {
       As pessoas do prédio vêem o teu nome, os nomes que deres aos agentes e se estão a trabalhar. Se deixares, vêem
       também os números do dia, como os tokens gastos. Quando um agente está à espera da tua resposta, só tu ficas a saber. Fica guardado durante
       90 dias quando cada agente trabalhou, e só tu vês esse histórico no prédio. O teu
-      estado, os pedidos de ajuda, a tua parte da semana e os truques que escreveres são vistos por todos. As conversas e os ficheiros nunca saem
+      estado, os pedidos de ajuda, a tua parte da semana, os truques que escreveres e a decoração do teu andar são vistos por todos. As conversas e os ficheiros nunca saem
       do teu PC.
     </p>
   );

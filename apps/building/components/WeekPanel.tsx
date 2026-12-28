@@ -85,7 +85,7 @@ function MyPart({ view, meId, busy, onShare }: {
   );
 }
 
-export function WeekPanel({ meId }: { meId: string }) {
+export function WeekPanel({ meId, onMeet }: { meId: string; onMeet: (which: Which) => void }) {
   const [which, setWhich] = useState<Which>("this");
   const [result, setResult] = useState<{ which: Which; view: WeekView; version: number } | null>(null);
   const [error, setError] = useState("");
@@ -147,9 +147,12 @@ export function WeekPanel({ meId }: { meId: string }) {
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-sm font-semibold">{titleOf(view.week)}</h3>
               {projects.length > 0 ? (
-                <Button className="px-2 py-1 text-xs" onClick={() => void copy(weekAsText(titleOf(view.week), view.parts))}>
-                  {copied ? "Copiado" : "Copiar resumo"}
-                </Button>
+                <span className="flex shrink-0 gap-2">
+                  <Button className="px-2 py-1 text-xs" onClick={() => void copy(weekAsText(titleOf(view.week), view.parts))}>
+                    {copied ? "Copiado" : "Copiar resumo"}
+                  </Button>
+                  <Button className={`px-2 py-1 text-xs ${PRIMARY}`} onClick={() => onMeet(which)}>Fazer a reunião</Button>
+                </span>
               ) : null}
             </div>
             {projects.length === 0 ? <p className="text-sm text-white/60">Ainda ninguém partilhou nada desta semana.</p> : null}

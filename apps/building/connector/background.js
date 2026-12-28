@@ -6,7 +6,12 @@
 const http = require("http");
 const { randomBytes } = require("crypto");
 const { ConnectorError, createConnector, readConfig, writeConfig } = require("./core.js");
+const { createChats } = require("./chats.js");
+const { chatsPage, pullsPage } = require("./private-pages.js");
+const { createPulls } = require("./pulls.js");
 const { settingsPage } = require("./settings-page.js");
+
+const PAGES = { "/": settingsPage, "/conversas": chatsPage, "/prs": pullsPage };
 
 const PORT = 47821;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -35,11 +40,14 @@ const readBody = async (request) => {
  * @param {{
  *   configFile: string, claudeConfigDir?: string, port?: number, remove: () => void,
  *   exit: () => void, fetch?: typeof globalThis.fetch, now?: () => number,
+ *   runGh?: (args: string[], input?: string) => Promise<string>,
  * }} options
  */
-async function runInBackground({ configFile, port = PORT, remove, exit, ...rest }) {
+async function runInBackground({ configFile, port = PORT, remove, exit, runGh, ...rest }) {
   const localKey = readKey(configFile);
   const connector = createConnector({ configFile, log: () => {}, ...rest });
+  const chats = createChats({ configDir: rest.claudeConfigDir, now: rest.now });
+  const pulls = createPulls({ run: runGh });
   let ended = false;
   let stopping = false;
 
@@ -62,26 +70,40 @@ async function runInBackground({ configFile, port = PORT, remove, exit, ...rest 
     try {
       // The host check stops other sites from reaching this page under a name of their own.
       if (!hosts.includes(request.headers.host ?? "")) return reply(403, "{}");
-      const route = `${request.method} ${request.url}`;
-      if (route === "GET /") {
+      const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
+      const route = `${request.method} ${pathname}`;
+      if (request.method === "GET" && Object.hasOwn(PAGES, pathname)) {
         const nonce = randomBytes(16).toString("base64");
-        return reply(200, settingsPage(nonce), "text/html", {
+        return reply(200, PAGES[pathname](nonce), "text/html", {
           "Content-Security-Policy": `default-src 'none'; connect-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
           "Referrer-Policy": "no-referrer",
         });
       }
       if (route === "GET /state") return reply(200, JSON.stringify({ ...connector.settings(), ended }));
+      if (request.method === "GET") {
+        // Only a page of this same address can send this header: from any other, the browser asks first and is refused.
+        if (request.headers["x-local-page"] !== "1") return reply(403, "{}");
+        if (pathname === "/conversas/lista") return reply(200, JSON.stringify({ sessions: chats.list() }));
+        if (pathname === "/conversas/ler") {
+          const chat = chats.read(searchParams.get("id") ?? "", searchParams.get("version"));
+          return chat ? reply(200, JSON.stringify(chat)) : reply(404, "{}");
+        }
+        if (pathname === "/prs/lista") return reply(200, JSON.stringify(await pulls.list()));
+        if (pathname === "/prs/ler") return reply(200, JSON.stringify(await pulls.read(searchParams.get("repo"), searchParams.get("number"))));
+        return reply(404, "{}");
+      }
       const fromPage = hosts.some((host) => request.headers.origin === `http://${host}`);
       const fromInstaller = request.headers["x-local-key"] === localKey;
       if (request.method !== "POST" || !(fromPage || fromInstaller)) return reply(403, "{}");
       if (route === "POST /save") connector.saveSettings(await readBody(request));
       else if (route === "POST /pause") connector.pause();
+      else if (route === "POST /prs/responder") await pulls.review(await readBody(request));
       else if (route === "POST /remove") remove();
       else if (route !== "POST /quit") return reply(404, "{}");
       reply(200, "{}", undefined, { Connection: "close" });
       if (route === "POST /remove" || route === "POST /quit") await leave();
-    } catch {
-      if (!response.headersSent) reply(400, "{}");
+    } catch (error) {
+      if (!response.headersSent) reply(400, JSON.stringify(typeof error?.reason === "string" ? { reason: error.reason } : {}));
     }
   });
   await new Promise((resolve, reject) => {
@@ -91,6 +113,7 @@ async function runInBackground({ configFile, port = PORT, remove, exit, ...rest 
 
   let busy = false;
   const tick = async () => {
+    chats.forget();
     if (busy || ended || stopping) return;
     busy = true;
     try {

@@ -24,11 +24,13 @@ const settingsPage = (nonce) => `<!doctype html>
   button, a.button { display: inline-block; padding: 10px 16px; border-radius: 10px; border: 1px solid #437570; background: none; color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
   button.main { background: #93da43; border-color: #93da43; color: #0f2925; font-weight: 700; }
   :focus-visible { outline: 2px solid #93da43; outline-offset: 2px; }
+  a { color: #b4e979; }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; }
   #status { min-height: 24px; margin: 16px 0; color: #b4e979; }
   footer { font-size: 14px; }
 </style>
 <main>
+  <p><a href="/conversas">As minhas conversas</a> · <a href="/prs">Os meus PRs</a></p>
   <h1>Os meus agentes</h1>
   <p id="intro">A carregar…</p>
   <form id="form" hidden>

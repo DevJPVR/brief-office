@@ -1,8 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { MAX_HELP_TEXT, MAX_TIP_TEXT, MAX_TIP_TITLE, MAX_WEEK_ITEMS, MAX_WEEK_PROJECT, MAX_WEEK_TEXT } from "./limits";
+import type { FurnitureSeed } from "@/features/retro-office/core/types";
+import { parseLayout } from "./layout";
 import { MAX_PRESENCE_TEXT, PRESENCE_MODES, type Presence, type PresenceMode } from "./presence";
 import { BuildingError, cleanText, entries, hasOnlyKeys, parse, type Fields } from "./records";
 import type { Store } from "./store";
+import type { FoundTasks } from "./clickup";
+import type { TasksView } from "./tasks";
 import type { Tip } from "./tips";
 import { mondayOf, projectNames, type WeekItem, type WeekPart, type WeekView } from "./week";
 
@@ -13,6 +17,8 @@ const HELP_MS = 7 * DAY_MS;
 const WEEK_MS = 7 * DAY_MS;
 /** Weekly summaries are deleted after this many weeks. */
 const WEEKS_KEPT = 8;
+/** One field per person. The time of the last change is with the rest, as `layout:<member>`. */
+const LAYOUTS = "layouts";
 const TIPS = "tips";
 const MAX_TIPS = 300;
 
@@ -20,6 +26,13 @@ type SavedTip = Pick<Tip, "title" | "text" | "at"> & { by: string };
 
 /** Someone asking everyone for help. `at` also tells one request from the next. */
 export type Help = { text: string; at: number; helpers: { id: string; name: string }[] };
+
+/** Where the boards get their tasks. */
+export type TaskSource = {
+  tasksOf: (email: string) => Promise<FoundTasks | null>;
+  /** Whether people see each other's boards, and not only their own. */
+  shared: boolean;
+};
 
 type Auth = { memberId: string; admin: boolean; fields: Fields };
 
@@ -29,11 +42,12 @@ type Auth = { memberId: string; admin: boolean; fields: Fields };
  * Each week has a hash of its own, `week:<monday>`, with one field per person.
  * Tips are in a hash of their own: tip:<id>, useful:<tip>:<member>
  */
-export function createTeam({ store, hash, now, authenticate, periodsOf }: {
+export function createTeam({ store, hash, now, authenticate, periodsOf, taskSource }: {
   store: Store;
   hash: string;
   now: () => number;
   authenticate: (session: string) => Promise<Auth>;
+  taskSource?: TaskSource | null;
   periodsOf: (memberId: string, fields: Fields, days: number) => Promise<{ name: string; since: number }[]>;
 }) {
   const savedHelp = (fields: Fields, memberId: string) => {
@@ -64,12 +78,15 @@ export function createTeam({ store, hash, now, authenticate, periodsOf }: {
       return { ...saved, helpers };
     },
 
+    layoutAt: (fields: Fields, memberId: string) => parse<number>(fields[`layout:${memberId}`]),
+
     /** Everything about someone who leaves. */
     async erase(memberId: string, fields: Fields): Promise<void> {
       const offers = Object.keys(fields).filter(
         (field) => field.startsWith("helper:") && field.split(":").slice(1).includes(memberId),
       );
-      await store.hdel(hash, [`presence:${memberId}`, `help:${memberId}`, ...offers]);
+      await store.hdel(hash, [`presence:${memberId}`, `help:${memberId}`, `layout:${memberId}`, ...offers]);
+      await store.hdel(LAYOUTS, [memberId]);
       await Promise.all(
         Array.from({ length: WEEKS_KEPT + 1 }, (_, index) =>
           store.hdel(weekKey(mondayOf(now() - index * WEEK_MS)), [memberId]),
@@ -92,6 +109,36 @@ export function createTeam({ store, hash, now, authenticate, periodsOf }: {
         }
         const text = cleanText(body.text, MAX_PRESENCE_TEXT, { required: false });
         await store.hset(hash, { [field]: JSON.stringify({ mode: body.mode, text, at: now() }) });
+      },
+
+      /** Read from ClickUp each time, never kept in the building's database. */
+      async tasks(session: string, ownerId: string): Promise<TasksView> {
+        const { memberId, fields } = await authenticate(session);
+        if (!taskSource) return { state: "off" };
+        if (ownerId !== memberId && !taskSource.shared) return { state: "private" };
+        const owner = parse<{ email: string }>(fields[`member:${ownerId}`]);
+        if (!owner) throw new BuildingError(404, "Este andar já não existe.");
+        const found = await taskSource.tasksOf(owner.email);
+        return found ? { state: "ready", ...found } : { state: "unknown" };
+      },
+
+      /** The furniture of a floor, or null when it is as it came. */
+      async layout(session: string, ownerId: string): Promise<FurnitureSeed[] | null> {
+        await authenticate(session);
+        const [saved] = await store.hmget(LAYOUTS, [ownerId]);
+        return parse<FurnitureSeed[]>(saved);
+      },
+
+      /** People only furnish their own floor. Without items, it goes back to the original. */
+      async saveLayout(session: string, body: Record<string, unknown>): Promise<void> {
+        const { memberId } = await authenticate(session);
+        if (!hasOnlyKeys(body, ["items"])) throw new BuildingError(400, "Pedido inválido.");
+        if (body.items === null) {
+          await store.hdel(hash, [`layout:${memberId}`]);
+          return store.hdel(LAYOUTS, [memberId]);
+        }
+        await store.hset(LAYOUTS, { [memberId]: JSON.stringify(parseLayout(body.items)) });
+        await store.hset(hash, { [`layout:${memberId}`]: JSON.stringify(now()) });
       },
 
       /** One open request per person. Without a text, it is closed. */
